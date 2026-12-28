@@ -1,10 +1,9 @@
-<p align="center">
-  <img src="assets/app-icon.png" alt="" width="112" height="112"/>
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark-ko.png"/>
+    <img src="docs/images/banner-light-ko.png" alt="C-Quant: EU, 한국, 중국 배출권의 공식 가격. 종합 현황 화면에 시장별 가격, 최근 4주 요약, 지금 충족된 조건이 나옵니다." width="100%"/>
+  </picture>
 </p>
-
-<h1 align="center">C-Quant</h1>
-
-<p align="center">EU ETS, K-ETS, 중국 전국 ETS의 공식 가격을 한곳에서 보는 데스크톱 앱</p>
 
 <p align="center">
   <a href="https://github.com/hyunjin-kor/C-Quant/actions/workflows/ci.yml"><img src="https://github.com/hyunjin-kor/C-Quant/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
@@ -12,14 +11,13 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT 라이선스"/></a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <b>한국어</b></p>
-
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark-ko.png"/>
-    <img src="docs/images/overview-light-ko.png" alt="세 시장의 공식 가격, 최근 4주 요약, 지금 충족된 조건을 보여 주는 종합 현황 화면" width="100%"/>
-  </picture>
-  <br/><sub>그림에 나오는 가격은 실제 시세가 아니라 예시입니다.</sub>
+  <a href="https://github.com/hyunjin-kor/C-Quant/releases/latest">내려받기</a> ·
+  <a href="docs/USAGE.ko.md">사용 가이드</a> ·
+  <a href="docs/MODEL_CARD.md">판정 방법(영어)</a> ·
+  <a href="CHANGELOG.md">바뀐 내용(영어)</a> ·
+  <a href="README.md">English</a> ·
+  <b>한국어</b>
 </p>
 
 C-Quant는 거래소가 공표한 배출권 가격을 읽어 출처, 기준일과 함께 보여 줍니다. 총량과 경매부터 가스
@@ -31,24 +29,31 @@ C-Quant는 거래소가 공표한 배출권 가격을 읽어 출처, 기준일�
 - **가격 요인**: 가격을 움직이는 요인, 함께 볼 조건, 지난 정책 사건과 그 무렵의 가격 변화
 - **데이터 출처**: 앱이 읽는 모든 자료의 제공 기관, 가져오는 방법, 연결 상태, 기준일
 
-<table>
-  <tr>
-    <td width="33%" valign="top">
-      <a href="docs/images/prices-light-ko.png"><img src="docs/images/prices-light-ko.png" alt="세 시장의 가격표와 K-ETS 가격 차트가 있는 시세 비교 화면"/></a>
-      <br/><sub><b>시세 비교</b>: 세 시장을 나란히, 그 아래 시장별 차트</sub>
-    </td>
-    <td width="33%" valign="top">
-      <a href="docs/images/drivers-light-ko.png"><img src="docs/images/drivers-light-ko.png" alt="K-ETS 가격 요인의 중요도와 방향을 보여 주는 가격 요인 화면"/></a>
-      <br/><sub><b>가격 요인</b>: 무엇이 어느 방향으로 가격을 움직이나</sub>
-    </td>
-    <td width="33%" valign="top">
-      <a href="docs/images/sources-light-ko.png"><img src="docs/images/sources-light-ko.png" alt="자료별 제공 기관, 연결 상태, 기준일을 보여 주는 데이터 출처 화면"/></a>
-      <br/><sub><b>데이터 출처</b>: 숫자 하나하나가 어디서 왔나</sub>
-    </td>
-  </tr>
-</table>
-
 가격이 미리 정해 둔 비율 이상 움직이거나 새 가격이 며칠 동안 나오지 않으면 알림도 보냅니다.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/prices-dark-ko.png"/>
+    <img src="docs/images/prices-light-ko.png" alt="공식 가격: K-ETS 가격과 일별 거래량 차트" width="98.5%"/>
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/drivers-dark-ko.png"/>
+    <img src="docs/images/drivers-light-ko.png" alt="출처가 붙은 가격 요인: 시장안정화예비분(K-MSR) 항목의 설명과 출처 링크" width="49%"/>
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/alerts-dark-ko.png"/>
+    <img src="docs/images/alerts-light-ko.png" alt="알림: 가격 변동과 새 가격 중단을 알리는 규칙 세 개" width="49%"/>
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/conditions-dark-ko.png"/>
+    <img src="docs/images/conditions-light-ko.png" alt="함께 볼 조건: 조건 조합과 그중 충족된 개수" width="49%"/>
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dates-dark-ko.png"/>
+    <img src="docs/images/dates-light-ko.png" alt="제출 기한: 시장별 다음 배출권 제출일" width="49%"/>
+  </picture>
+  <br/><sub>그림에 나오는 가격은 실제 시세가 아니라 예시입니다.</sub>
+</p>
 
 > [!NOTE]
 > C-Quant는 정보를 보기 위한 앱입니다. 주문을 받지 않고, 가격을 예측하지 않으며, 투자 조언을 하지
@@ -80,6 +85,13 @@ Linux에서는 AppImage에 실행 권한을 주세요. Ubuntu 22.04부터는 `li
 화면, 알림, 단축키, 저장 파일은 [사용 가이드](docs/USAGE.ko.md)에서 설명합니다.
 
 ## 데이터
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/flow-dark-ko.png"/>
+    <img src="docs/images/flow-light-ko.png" alt="EU ETS 가격은 유럽에너지거래소, K-ETS 가격은 한국거래소, 중국 ETS 가격은 상하이환경에너지거래소에서 가져옵니다." width="100%"/>
+  </picture>
+</p>
 
 | 시장   | 공식 가격                          | 출처                                                                                                                        |
 | ------ | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
