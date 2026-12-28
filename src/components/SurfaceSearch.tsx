@@ -85,11 +85,13 @@ export function SurfaceSearch({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const root = document.getElementById("workspace-main")!;
-    const found = findText(root, query);
-    setHits(found);
-    setPosition(0);
     // Later, because the app first scrolls a new screen to its top.
-    setTimeout(() => reveal(found[0]));
+    const first = setTimeout(() => {
+      const found = findText(root, query);
+      setHits(found);
+      setPosition(0);
+      reveal(found[0]);
+    });
 
     let timer: ReturnType<typeof setTimeout>;
     const observer = new MutationObserver(() => {
@@ -99,6 +101,7 @@ export function SurfaceSearch({ onClose }: { onClose: () => void }) {
     observer.observe(root, { subtree: true, childList: true, characterData: true });
     return () => {
       observer.disconnect();
+      clearTimeout(first);
       clearTimeout(timer);
     };
   }, [query, surface, marketId]);
