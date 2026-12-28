@@ -1,161 +1,151 @@
 name: Release
 
-# Tag-driven release pipeline.
-#
-# What this workflow does:
-#   - Triggers when a tag matching v*.*.* is pushed (e.g. v1.4.0).
-#   - Builds and packages the Electron app on Windows / macOS / Linux
-#     in parallel.
-#   - Signs Windows and macOS binaries when the corresponding secrets
-#     are present in the repository (CSC_LINK + CSC_KEY_PASSWORD for
-#     Windows; CSC_NAME + APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD +
-#     APPLE_TEAM_ID for macOS). When the secrets are absent the build
-#     still succeeds but produces unsigned artefacts (today's state).
-#   - Uploads every artefact to a draft GitHub Release on the same tag,
-#     creating it if needed. The maintainer reviews the draft and
-#     publishes when ready.
-#
-# Adding code signing later requires no workflow change: just store the
-# secrets in repo Settings → Secrets and variables → Actions, then
-# re-run the workflow on a fresh tag.
-
+# Turns a tag into a draft release. Read the draft on GitHub and publish it there.
 on:
   push:
-    tags:
-      - "v*.*.*"
+    tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to package (e.g. v1.3.1)"
+        description: Existing tag, for example v2.0.0
         required: true
         type: string
 
 permissions:
-  contents: write # required to create release + upload assets
+  contents: read
+
+concurrency:
+  group: release
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
-  build:
-    name: Build (${{ matrix.os }})
+  tag:
+    name: Tag and release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.read.outputs.sha }}
+      notes: ${{ steps.read.outputs.notes }}
+    steps:
+      - name: Check the form of the tag
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The tag has to look like v2.0.0."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Compare the version and read the release notes
+        id: read
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [ "$TAG" != "v$version" ]; then
+            echo "The tag is $TAG, but package.json has version $version."
+            exit 1
+          fi
+          notes=$(awk -v heading="## [$version]" '
+            /^## / { inside = index($0, heading) == 1; next }
+            inside
+          ' CHANGELOG.md)
+          if [ -z "$notes" ]; then
+            echo "CHANGELOG.md has no text for $version."
+            exit 1
+          fi
+          {
+            echo "sha=$(git rev-parse HEAD)"
+            echo "notes<<END_OF_NOTES"
+            echo "$notes"
+            echo "END_OF_NOTES"
+          } >> "$GITHUB_OUTPUT"
+      - run: npm run calibration:check
+
+  gates:
+    name: CI
+    needs: tag
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.tag.outputs.sha }}
+
+  package:
+    name: Package (${{ matrix.os }})
+    needs: [tag, gates]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
-      fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag || github.ref }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+          ref: ${{ needs.tag.outputs.sha }}
+      - uses: actions/setup-node@v7
         with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build renderer
-        run: npm run build
-
-      # ── Windows: portable + NSIS ──────────────────────────────────
-      # electron-builder is invoked directly with --publish never: the
-      # renderer is already built in the previous step, and uploading to
-      # the GitHub release is this workflow's job (below), not
-      # electron-builder's — without the flag it demands GH_TOKEN on
-      # tagged CI runs and fails.
-      - name: Package Windows
-        if: matrix.os == 'windows-latest'
-        shell: bash
-        run: npx electron-builder --win portable nsis --publish never
-        env:
-          # Code signing secrets are optional. When absent,
-          # electron-builder produces unsigned binaries (current state).
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK && 'true' || 'false' }}
-
-      # ── macOS: dmg + zip ──────────────────────────────────────────
-      - name: Package macOS
-        if: matrix.os == 'macos-latest'
-        run: npx electron-builder --mac --publish never
-        env:
-          # Apple code signing + notarization secrets are optional.
-          # When absent the dmg/zip are produced unsigned and Gatekeeper
-          # will warn end users on first launch.
-          CSC_NAME: ${{ secrets.CSC_NAME }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_NAME && 'true' || 'false' }}
-
-      # ── Linux: AppImage + deb ─────────────────────────────────────
-      - name: Package Linux
-        if: matrix.os == 'ubuntu-latest'
-        run: npx electron-builder --linux --publish never
-
-      - name: Upload build artefacts
-        uses: actions/upload-artifact@v7
+          node-version-file: .nvmrc
+      - run: npm ci
+      - run: npm run build
+      # Builds the targets that package.json names for the system of the runner.
+      - run: npx electron-builder --publish never
+      - name: Start the portable file
+        if: runner.os == 'Windows'
+        run: npm run smoke:portable
+      - name: Check the processor type and the signature of both macOS apps
+        if: runner.os == 'macOS'
+        run: |
+          check() {
+            for file in "MacOS/C-Quant" "Frameworks/Electron Framework.framework/Electron Framework"; do
+              read -r found < <(lipo -archs "release/$1/C-Quant.app/Contents/$file")
+              echo "$1, $file: $found"
+              [ "$found" = "$2" ]
+            done
+            # Without a certificate this is only a local signature, but macOS calls an app without any "damaged".
+            codesign --verify --deep --strict "release/$1/C-Quant.app"
+          }
+          check mac x86_64
+          check mac-arm64 arm64
+      - uses: actions/upload-artifact@v7
         with:
-          name: dist-${{ matrix.os }}
+          name: files-${{ matrix.os }}
           path: |
             release/*.exe
             release/*.dmg
-            release/*.zip
             release/*.AppImage
             release/*.deb
             release/*.blockmap
             release/latest*.yml
           if-no-files-found: error
-          retention-days: 14
 
   release:
-    name: Create or update GitHub release
-    needs: build
+    name: Draft release
+    needs: [tag, package]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          ref: ${{ inputs.tag || github.ref }}
-
-      - name: Download all build artefacts
-        uses: actions/download-artifact@v8
-        with:
-          path: release-artifacts
+          path: files
           merge-multiple: true
-
-      - name: List collected artefacts
-        run: |
-          ls -lh release-artifacts/
-          echo "Total files: $(find release-artifacts -type f | wc -l)"
-
-      - name: Resolve tag name
-        id: tag
-        run: |
-          if [ -n "${{ inputs.tag }}" ]; then
-            echo "name=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Create or update draft release
+      - name: Create or complete the draft
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.tag.outputs.name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NOTES: ${{ needs.tag.outputs.notes }}
         run: |
-          set -euo pipefail
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists; uploading new artefacts (overwriting matching names)."
-            gh release upload "$TAG" release-artifacts/* --clobber
-          else
-            echo "Creating draft release $TAG and uploading artefacts."
-            gh release create "$TAG" \
-              --title "$TAG" \
-              --generate-notes \
-              --draft \
-              release-artifacts/*
-          fi
+          is_draft=$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .draft")
+          case "$is_draft" in
+            *false*)
+              echo "$TAG is already published. The files of a published release are never replaced."
+              exit 1
+              ;;
+            "")
+              gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes "$NOTES"
+              ;;
+          esac
+          gh release upload "$TAG" files/* --clobber

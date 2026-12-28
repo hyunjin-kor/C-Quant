@@ -2,15 +2,13 @@
 /**
  * Calibration freshness check.
  *
- * Reads the REVIEWED_AT constant from src/data/catalystCalibration.ts
- * and the calibratedAt const from src/data/catalystScenarios.ts, plus
- * the number of catalyst events in src/data/catalystEventLog.ts.
- * Prints a freshness summary and exits non-zero when any timestamp is
+ * Reads REVIEWED_AT from src/data/catalystCalibration.ts (event study) and
+ * SCENARIOS_REVIEWED_AT from src/data/catalystScenarios.ts (scenario texts
+ * and their links). Prints both ages and exits non-zero when one of them is
  * older than the configured threshold.
  *
  * The script is regex-based on purpose so it has no compile step and
- * stays auditable. The downstream Vitest suite already validates that
- * the calibration table is well-formed at build time.
+ * stays auditable.
  *
  * Usage:
  *   node scripts/check-calibration-freshness.mjs
@@ -45,25 +43,15 @@ async function readDate(filePath, regex, label) {
   return match[1];
 }
 
-async function readCount(filePath, regex) {
-  const text = await readFile(filePath, "utf-8");
-  const matches = text.match(regex);
-  return matches ? matches.length : 0;
-}
-
-const calibratedAt = await readDate(
+const scenariosReviewedAt = await readDate(
   resolve(PROJECT_ROOT, "src/data/catalystScenarios.ts"),
-  /const\s+calibratedAt\s*=\s*"(\d{4}-\d{2}-\d{2})"/,
-  "calibratedAt"
+  /const\s+SCENARIOS_REVIEWED_AT\s*=\s*"(\d{4}-\d{2}-\d{2})"/,
+  "SCENARIOS_REVIEWED_AT"
 );
 const reviewedAtCalibration = await readDate(
   resolve(PROJECT_ROOT, "src/data/catalystCalibration.ts"),
   /const\s+REVIEWED_AT\s*=\s*"(\d{4}-\d{2}-\d{2})"/,
   "REVIEWED_AT (catalystCalibration.ts)"
-);
-const eventCount = await readCount(
-  resolve(PROJECT_ROOT, "src/data/catalystEventLog.ts"),
-  /scenarioId:\s*"/g
 );
 
 function ageDays(iso) {
@@ -73,7 +61,7 @@ function ageDays(iso) {
 }
 
 const rows = [
-  { label: "Catalyst scenarios calibratedAt", date: calibratedAt },
+  { label: "Scenario texts SCENARIOS_REVIEWED_AT", date: scenariosReviewedAt },
   { label: "Calibration REVIEWED_AT", date: reviewedAtCalibration }
 ];
 
@@ -90,12 +78,11 @@ for (const row of rows) {
   );
 }
 console.log("-".repeat(70));
-console.log(`Catalyst events in log: ${eventCount}`);
 
 if (stale > 0) {
   console.error(`\n${stale} calibration timestamp(s) older than ${maxAgeDays} days.`);
   console.error(
-    "Action: re-run the event study, bump the reviewedAt fields, log the change in CHANGELOG.md per docs/MODEL_CARD.md §9."
+    "Review the events and scenarios, then set the new dates. The steps are in docs/MODEL_CARD.md, section 6."
   );
   process.exit(1);
 }

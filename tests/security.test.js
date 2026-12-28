@@ -1,137 +1,89 @@
-import { describe, it, expect } from "vitest";
-import {
-  buildContentSecurityPolicy,
-  escapeHtml,
-  isTrustedAppUrl,
-  normalizeExternalUrl,
-  sanitizeQuoteHistoryPayload
-} from "../electron/security.js";
+import { describe, expect, it } from "vitest";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { contentSecurityPolicy, isAppUrl, toWebUrl } from "../electron/security.js";
 
-describe("normalizeExternalUrl", () => {
-  it("accepts http and https", () => {
-    expect(normalizeExternalUrl("https://example.com/x")).toBe("https://example.com/x");
-    expect(normalizeExternalUrl("http://example.com/")).toBe("http://example.com/");
+describe("isAppUrl", () => {
+  const entryPath = path.resolve("dist/index.html");
+  const entryUrl = pathToFileURL(entryPath).href;
+  const devUrl = "http://localhost:5173/index.html";
+  const packaged = { isDev: false, entryPath };
+  const development = { isDev: true, entryPath };
+
+  it("trusts only the built page in the packaged app", () => {
+    expect(isAppUrl(entryUrl, packaged)).toBe(true);
+    expect(isAppUrl(`${entryUrl}?a=1#prices`, packaged)).toBe(true);
+    expect(isAppUrl(new URL("other.html", entryUrl).href, packaged)).toBe(false);
+    expect(isAppUrl("https://example.com/dist/index.html", packaged)).toBe(false);
   });
 
-  it("rejects javascript: and file:", () => {
-    expect(() => normalizeExternalUrl("javascript:alert(1)")).toThrow(/http and https/);
-    expect(() => normalizeExternalUrl("file:///etc/passwd")).toThrow(/http and https/);
+  it("does not trust a page of the dev server in the packaged app", () => {
+    expect(isAppUrl(devUrl, packaged)).toBe(false);
   });
 
-  it("rejects malformed input", () => {
-    expect(() => normalizeExternalUrl("not a url")).toThrow(/must be a valid URL/);
-    expect(() => normalizeExternalUrl("")).toThrow(/must be a valid URL/);
-  });
-});
-
-describe("sanitizeQuoteHistoryPayload", () => {
-  it("accepts a valid id and range", () => {
-    expect(sanitizeQuoteHistoryPayload({ quoteId: "eua-dec-benchmark", range: "1m" })).toEqual({
-      quoteId: "eua-dec-benchmark",
-      range: "1m"
-    });
+  it("trusts only the dev server during development", () => {
+    expect(isAppUrl(devUrl, development)).toBe(true);
+    expect(isAppUrl("http://localhost:5174/index.html", development)).toBe(false);
+    expect(isAppUrl("http://localhost.example.com:5173/", development)).toBe(false);
+    expect(isAppUrl(entryUrl, development)).toBe(false);
   });
 
-  it("falls back to default range", () => {
-    expect(sanitizeQuoteHistoryPayload({ quoteId: "krbn-proxy" }).range).toBe("3m");
-  });
-
-  it("rejects path traversal", () => {
-    expect(() => sanitizeQuoteHistoryPayload({ quoteId: "../../etc/passwd", range: "1m" })).toThrow(
-      /invalid quote id/
-    );
-  });
-
-  it("rejects unknown range", () => {
-    expect(() => sanitizeQuoteHistoryPayload({ quoteId: "valid", range: "100y" })).toThrow(
-      /invalid range id/
-    );
-  });
-
-  it("rejects oversized id", () => {
-    expect(() => sanitizeQuoteHistoryPayload({ quoteId: "a".repeat(65), range: "1m" })).toThrow(
-      /invalid quote id/
-    );
-  });
-
-  it("rejects empty id", () => {
-    expect(() => sanitizeQuoteHistoryPayload({ quoteId: "", range: "1m" })).toThrow();
-  });
-});
-
-describe("isTrustedAppUrl", () => {
-  const rendererEntryPath = "/app/dist/index.html";
-
-  it("trusts dev server origins in dev", () => {
-    expect(isTrustedAppUrl("http://localhost:5173/", { isDev: true, rendererEntryPath })).toBe(
-      true
-    );
-    expect(
-      isTrustedAppUrl("http://127.0.0.1:5173/index.html", { isDev: true, rendererEntryPath })
-    ).toBe(true);
-  });
-
-  it("rejects unknown origins", () => {
-    expect(isTrustedAppUrl("http://evil.example.com/", { isDev: true, rendererEntryPath })).toBe(
-      false
-    );
-  });
-
-  it("rejects file URLs in dev", () => {
-    expect(isTrustedAppUrl("file:///app/dist/index.html", { isDev: true, rendererEntryPath })).toBe(
-      false
-    );
-  });
-
-  it("rejects empty / malformed", () => {
-    expect(isTrustedAppUrl("", { isDev: true, rendererEntryPath })).toBe(false);
-    expect(isTrustedAppUrl("not a url", { isDev: true, rendererEntryPath })).toBe(false);
-  });
-});
-
-describe("escapeHtml", () => {
-  it("escapes the standard set", () => {
-    expect(escapeHtml("<script>alert('xss')</script>")).toBe(
-      "&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;"
-    );
-  });
-
-  it("handles ampersands and null", () => {
-    expect(escapeHtml("a & b")).toBe("a &amp; b");
-    expect(escapeHtml(null)).toBe("");
-    expect(escapeHtml(undefined)).toBe("");
-  });
-});
-
-describe("buildContentSecurityPolicy", () => {
-  it("does not include unsafe-inline for scripts in production", () => {
-    const csp = buildContentSecurityPolicy({ isDev: false });
-    const scriptDirective = csp.split(";").find((d) => d.trim().startsWith("script-src"));
-    expect(scriptDirective).toBeDefined();
-    expect(scriptDirective).not.toMatch(/unsafe-inline/);
-    expect(scriptDirective).not.toMatch(/unsafe-eval/);
-    expect(scriptDirective).not.toMatch(/localhost/);
-  });
-
-  it("includes Vite HMR allowances in dev", () => {
-    const csp = buildContentSecurityPolicy({ isDev: true });
-    expect(csp).toMatch(/'unsafe-inline'/);
-    expect(csp).toMatch(/ws:\/\/localhost:5173/);
-    expect(csp).toMatch(/http:\/\/localhost:5173/);
-  });
-
-  it("always lists official market origins in connect-src", () => {
-    for (const isDev of [true, false]) {
-      const csp = buildContentSecurityPolicy({ isDev });
-      expect(csp).toMatch(/https:\/\/www\.eex\.com/);
-      expect(csp).toMatch(/https:\/\/ets\.krx\.co\.kr/);
-      expect(csp).toMatch(/https:\/\/query1\.finance\.yahoo\.com/);
-      expect(csp).toMatch(/https:\/\/www\.mee\.gov\.cn/);
+  it("does not trust a sender without a valid address", () => {
+    for (const url of [undefined, "", "about:blank", "index.html"]) {
+      expect(isAppUrl(url, packaged), url).toBe(false);
+      expect(isAppUrl(url, development), url).toBe(false);
     }
   });
 
-  it("denies framing", () => {
-    const csp = buildContentSecurityPolicy({ isDev: false });
-    expect(csp).toMatch(/frame-ancestors 'none'/);
+  it.runIf(process.platform === "win32")(
+    "knows the page by either case of the drive letter",
+    () => {
+      const lowerCase = { isDev: false, entryPath: "c:\\C-Quant\\dist\\index.html" };
+      expect(isAppUrl("file:///C:/C-Quant/dist/index.html", lowerCase)).toBe(true);
+      expect(isAppUrl("file:///D:/C-Quant/dist/index.html", lowerCase)).toBe(false);
+    }
+  );
+});
+
+describe("toWebUrl", () => {
+  it("accepts the address of a web page", () => {
+    expect(toWebUrl("https://www.eex.com/en/")).toBe("https://www.eex.com/en/");
+    expect(toWebUrl("http://example.com")).toBe("http://example.com/");
+  });
+
+  it.each([
+    "file:///C:/Windows/System32/calc.exe",
+    "ms-settings:notifications",
+    "mailto:someone@example.com",
+    "javascript:alert(1)",
+    "www.eex.com"
+  ])("refuses %s", (link) => {
+    expect(() => toWebUrl(link)).toThrow();
+  });
+});
+
+describe("contentSecurityPolicy", () => {
+  const directives = (options) =>
+    Object.fromEntries(
+      contentSecurityPolicy(options)
+        .split("; ")
+        .map((directive) => directive.split(" "))
+        .map(([name, ...sources]) => [name, sources])
+    );
+
+  it("names no outside host in the packaged app", () => {
+    const sources = Object.values(directives({ isDev: false })).flat();
+    expect(sources.filter((source) => !/^('[a-z-]+'|data:)$/.test(source))).toEqual([]);
+  });
+
+  it("allows only script files of the app itself in the packaged app", () => {
+    const policy = directives({ isDev: false });
+    expect(policy["script-src"] ?? policy["default-src"]).toEqual(["'self'"]);
+  });
+
+  it("allows the inline script and the web socket of Vite during development", () => {
+    const policy = directives({ isDev: true });
+    expect(policy["script-src"]).toContain("'unsafe-inline'");
+    expect(policy["connect-src"]).toContain("ws://localhost:5173");
   });
 });

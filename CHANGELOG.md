@@ -4,6 +4,96 @@ All notable changes to C-Quant. We follow [Keep a Changelog](https://keepachange
 
 ## [Unreleased]
 
+## [2.0.0] — 2026-12-29
+
+The app now shows official prices for all three markets, says plainly what its scenarios can and
+cannot tell, and is much smaller: everything that did nothing or claimed too much is gone.
+
+Your settings, saved views and alert rules are kept. Rules for price moves now watch the official
+price. Rules for late prices all wait five weekdays now, because limits of 1 to 24 hours do not fit
+prices that appear once a day. Please check them once. If you use the portable file, quit version 1.10
+from its tray menu before you start this one; otherwise the old copy can overwrite your alert rules.
+
+### Added
+
+- **China:** the daily composite price of the national market from the Shanghai exchange. Earlier
+  versions showed a price only when a ministry release happened to mention one.
+- **Prices:** candles for K-ETS and China, all official prices in euro, a table view and CSV export.
+- **Overview:** surrender deadlines, the winter break of the EU auctions, and the key rules of each
+  market with their sources.
+- **Drivers:** the price move around past events.
+- A README in Korean, and a separate guide for each language instead of one mixed text.
+- A hint, shown once, that the app stays in the tray when the window is closed, and a setting to
+  switch that off.
+
+### Changed
+
+- "Buy", "hold" and "reduce" with a confidence value are replaced by a description of the last four
+  weeks: rising, falling, little changed or mixed, with the two prices that were compared. The old
+  value came from fixed weights that no test supported.
+- **All scenario sizes are now marked as assumptions.** 15 of 21 scenarios carried the label
+  `backtest`. We rebuilt the test with official month-end prices, a log of 90 dated events, a
+  comparison with randomly chosen months and a correction for the number of tests. No scenario passes it.
+- 17 scenarios instead of 21. Two could not occur or had no dated event, one was tested against
+  another market, and one repeated another.
+- Scenario conditions name the exact figure that is checked. What the app cannot check is marked as
+  such instead of counting as met.
+- Driver lists, market rules and technologies are rewritten and checked against their sources, with
+  the date of the check.
+- Price alerts watch the official price of the market. For K-ETS and China they used to watch a fund
+  that holds no Korean or Chinese allowances. Each price move is reported once.
+- Alerts for late prices count weekdays instead of hours and stay silent during the EU auction break.
+- Exchange rates come from the European Central Bank only. No FRED key is needed any more.
+- "Command" is now called Overview and "Desk" is called Prices. Drivers and Sources keep their names.
+- The watchlist is now called "Saved views", and a view opens at once instead of after a reload.
+- When a source fails, the reason is shown next to it on the Sources screen, no longer in a banner
+  above every screen.
+- The settings have their own panel. Some of them could only be reached through the command palette
+  before.
+- The portable file and the macOS app no longer look for updates, because they cannot install them.
+  Download new versions from GitHub.
+- Electron 45 and React 19.3.
+
+### Fixed
+
+- When a source failed, the app marked its data as fresh and raised its confidence. It now shows the
+  last value with its own date, or no value.
+- EU ETS: a cancelled auction left the price blank with the change "NaN", a short server error could
+  bring up the price of the previous year, and in January the chart and the daily change were wrong.
+- K-ETS: after the surrender deadline the expired allowance year stayed on screen for about seven
+  weeks, and before the opening the last session was shown as live.
+- Dates of official prices were one day early west of Greenwich.
+- A source that does not answer delays the prices of the others by ten seconds at most.
+- A distribution of the funds KRBN and KCCA no longer looks like a fall in price. Their earlier prices
+  are adjusted for it.
+- PDF export printed only the visible part of the screen.
+- Pressing Ctrl+R twice, or one crash of the window, ended in an error page that only quitting the
+  app could close.
+- Starting the app twice could delete saved views and alert rules.
+- A downloaded update could no longer be installed after the next check.
+- The language switch left the command palette, side panels, tray menu and dialogs in the other
+  language.
+- The macOS files named `x64` contained the Apple silicon app since 1.6.0, so they did not run on
+  Intel Macs.
+
+### Removed
+
+- The backtest archive (nothing ever wrote to it), CSV drag and drop (files were read and ignored),
+  Markdown export, the paper catalogue, dossiers and planning notes inside the app.
+- The gap, correlation and direction-match figures of the comparison, and the driver heat map.
+- Usage statistics and crash uploads. Both were off by default; the code is now gone.
+- The FRED, World Bank and ICAP feeds, and the EUA December future: the free feed has no usable
+  history for it. The listed product CO2.L, which holds EU allowances, takes its place.
+- Four scenarios: `eu-msr-cancellation-surprise`, `kr-compliance-fx-cold-stack`,
+  `cn-pilot-cascade-into-national` and `shared-listed-proxy-divergence`.
+
+### Security
+
+- The window itself has no network access any more. All requests go through the main process.
+- Pages from `localhost` are trusted only during development.
+- Packages with known vulnerabilities in the shipped app are updated; `npm audit --omit=dev` reports
+  none.
+
 ## [1.10.0] — 2026-07-21
 
 The fully-Korean, audited release: complete Korean localization, a real
@@ -245,8 +335,7 @@ through 2026-06, and a repository reorganized down to what runs.
   (capture-screenshots, check-bundle-size, check-encoding,
   generate-app-icon join the calibration/smoke scripts).
 - `CONTRIBUTING.md` and `SECURITY.md` moved to `.github/`, where GitHub
-  surfaces them natively; root now carries only README, CHANGELOG,
-  LICENSE, NOTICE, and the agent handoff files.
+  surfaces them natively.
 - Leftover empty directories from the earlier slimming round removed.
 
 ### Changed — density pass on every surface
@@ -329,7 +418,7 @@ through 2026-06, and a repository reorganized down to what runs.
 - New `tests/catalystEventLog.integrity.test.ts` — orphan-scenario,
   market-coverage, and date-validity guards over the event log.
 
-## [1.4.0] — 2026-07-20
+## [1.4.0] — 2026-07-20 (not released on its own; part of 1.5.0)
 
 ### Changed — repo hygiene and toolchain
 
@@ -347,8 +436,6 @@ through 2026-06, and a repository reorganized down to what runs.
   and the two `overrides` pins), @sentry/electron 7.15, Electron
   41.10.x security patches, plus semver-safe minor updates across the
   toolchain. All 219 unit tests and 55 node:test cases pass unchanged.
-- ESLint now ignores `.claude/worktrees/**`, and `.gitignore` covers
-  session worktrees and local planning PDFs.
 
 ### Fixed — E2E smoke test had been silently failing since v1.0
 
@@ -806,7 +893,7 @@ that the original 1.0 design left for follow-up.
 - eslint: 0 errors, 0 warnings
 - npm audit: 0 vulnerabilities
 
-## [1.0.1] — 2026-04-29
+## [1.0.1] — 2026-04-29 (not released on its own; part of 1.1.0)
 
 ### Security
 

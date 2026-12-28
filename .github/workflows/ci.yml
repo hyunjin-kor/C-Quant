@@ -4,95 +4,83 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+  # The release workflow runs the same jobs on the commit of a tag.
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Verify (${{ matrix.os }})
+  checks:
+    name: Checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        # windows-latest is the primary target. mac/linux are advisory:
-        # they run the same gates but are allowed to fail until the
-        # cross-platform packaging story stabilizes.
-        include:
-          - os: windows-latest
-            primary: true
-          - os: macos-latest
-            primary: false
-          - os: ubuntu-latest
-            primary: false
+        os: [windows-latest, macos-latest, ubuntu-latest]
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
         with:
-          node-version: 24
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
           cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Type check
-        run: npm run type-check
-        continue-on-error: ${{ !matrix.primary }}
-
-      - name: Lint
-        run: npm run lint
-        continue-on-error: true
-
-      - name: Format check
-        run: npm run format:check
-        continue-on-error: true
-
-      - name: Unit tests (vitest)
-        run: npm test
-        continue-on-error: ${{ !matrix.primary }}
-
-      - name: Localization tests (node:test)
-        run: npm run test:node
-        continue-on-error: ${{ !matrix.primary }}
-
-      - name: Syntax check (Electron entrypoints)
-        run: npm run ci:verify
-        continue-on-error: ${{ !matrix.primary }}
-
-      - name: Build renderer
-        run: npm run build
-        continue-on-error: ${{ !matrix.primary }}
-
-      - name: Bundle size budget
-        run: npm run bundle:check
-        continue-on-error: ${{ !matrix.primary }}
-
-      - name: Calibration freshness check
-        run: npm run calibration:check
-        continue-on-error: ${{ !matrix.primary }}
+      - run: npm ci
+      - run: npm run type-check
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run encoding:check
+      - run: npm run ci:verify
+      - run: npm test
+      - run: npm run build
+      - run: npm run bundle:check
 
   e2e:
-    name: E2E smoke (windows)
+    name: End-to-end tests
     runs-on: windows-latest
-    needs: verify
+    timeout-minutes: 20
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
         with:
-          node-version: 24
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
           cache: npm
+      - run: npm ci
+      - run: npm run build
+      # Without this step, Electron would be downloaded within the time limit of the first test.
+      - run: npx install-electron
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-results
+          path: test-results
+          if-no-files-found: ignore
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build renderer
-        run: npm run build
-
-      - name: Run Playwright smoke
-        run: npm run e2e
-        env:
-          CQUANT_DISABLE_UPDATER: "1"
+  package:
+    name: Windows package
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx electron-builder --win dir --publish never
+      - run: npm run smoke:dir

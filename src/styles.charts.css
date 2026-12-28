@@ -1,0 +1,122 @@
+/* C-Quant chart styles: price chart, comparison chart and sparkline. */
+
+.chart-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+.chart-readout,
+.chart-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 14px;
+}
+.chart-readout {
+  color: var(--soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+/* A row of its own, so that the chart keeps its place whatever the values are. */
+.chart-figures {
+  flex-basis: 100%;
+}
+.chart-readout span {
+  white-space: nowrap;
+}
+.chart-readout strong {
+  color: var(--ink);
+  font-size: 15px;
+}
+.chart-readout b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.chart-key {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+/* The canvases use z-index; isolation keeps them below headers and drawers. */
+.chart-plot {
+  position: relative;
+  isolation: isolate;
+}
+.chart-canvas {
+  height: 100%;
+}
+/* Takes the keyboard focus and the description; the pointer reaches the canvas below. */
+.chart-focus {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-small);
+  pointer-events: none;
+}
+
+/* The logo that the license of the chart library asks for: in the free corner between
+   the two axes, where it covers no data. */
+.chart-canvas a#tv-attr-logo {
+  top: calc(100% + 6px);
+  bottom: auto;
+  left: calc(100% + 12px);
+  opacity: 0.6;
+}
+.chart-canvas a#tv-attr-logo:hover,
+.chart-canvas a#tv-attr-logo:focus-visible {
+  opacity: 1;
+}
+
+.chart-table {
+  margin-top: 8px;
+}
+.chart-table > summary {
+  width: fit-content;
+  font-size: 13px;
+}
+.chart-table > div {
+  max-height: 320px;
+  margin-block: 8px;
+  overflow: auto;
+}
+.chart-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+}
+
+.sparkline {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  fill: none;
+  stroke: var(--series-1);
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Line and dot keep their size whatever the width of the card is. */
+.sparkline path {
+  vector-effect: non-scaling-stroke;
+}
+.sparkline-end {
+  stroke-width: 8px;
+}
+
+@media print {
+  /* The canvas for the crosshair would cover the chart with a white sheet. */
+  .chart-canvas canvas + canvas,
+  .chart .segmented,
+  .chart-table:not([open]) {
+    display: none;
+  }
+  .chart-table > div {
+    max-height: none;
+  }
+}

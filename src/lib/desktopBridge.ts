@@ -1,65 +1,72 @@
-// Centralized typed access to the Electron preload bridge.
+/** Typed access to `window.desktopBridge`, which electron/preload.js provides. */
+
+import type { LivePayload, MarketId, SeriesPoint } from "../types";
 
 export type AppLocale = "ko" | "en";
 export type ThemePreference = "light" | "dark" | "system";
+export type QuoteRange = "1d" | "5d" | "1m" | "3m" | "6m" | "1y";
 
 export type AppSettings = {
   theme: ThemePreference;
-  locale: AppLocale;
+  /** Empty until the window has reported its language for the first time. */
+  locale: AppLocale | "";
   reducedMotion: boolean;
-  surface: string;
-  market: string;
-  analyticsEnabled: boolean;
   firstRunCompletedAt: string;
+  /** Closing the window keeps the app running in the tray. */
   runInTray: boolean;
   notificationsEnabled: boolean;
 };
 
-export type AlertRule = {
+type AlertRuleBase = {
   id: string;
-  kind: "freshness" | "price-jump";
-  name: string;
-  marketId: "eu-ets" | "k-ets" | "cn-ets";
-  /** freshness rules only */
-  maxAgeMinutes?: number;
-  /** price-jump rules only: absolute % move over lookbackSessions closes */
-  thresholdPercent?: number;
-  /** price-jump rules only */
-  lookbackSessions?: number;
+  marketId: MarketId;
   enabled: boolean;
   createdAt: string;
+  /** Time of the last notification, and the last date on which its condition still held. */
   lastFiredAt: string;
-  cooldownMinutes: number;
+  lastFiredAsOf: string;
+  /** What the last notification reported: the change in percent, or the number of weekdays. */
+  lastFiredValue: number;
 };
 
-export type AlertsPayload = {
-  version: number;
-  rules: AlertRule[];
+/** No new official price for more than `maxWeekdays` weekdays. */
+export type FreshnessRule = AlertRuleBase & { kind: "freshness"; maxWeekdays: number };
+
+/** The official price moved by `thresholdPct` percent or more over its last `sessions` prices. */
+export type PriceMoveRule = AlertRuleBase & {
+  kind: "price-move";
+  thresholdPct: number;
+  sessions: number;
 };
 
-export type RendererStartupFailurePayload = {
-  phase: string;
-  message: string;
-  stack?: string;
+export type AlertRule = FreshnessRule | PriceMoveRule;
+
+export type NewAlertRule =
+  | Pick<FreshnessRule, "id" | "marketId" | "kind" | "maxWeekdays">
+  | Pick<PriceMoveRule, "id" | "marketId" | "kind" | "thresholdPct" | "sessions">;
+
+export type AlertCheckResult = {
+  /** Enabled rules whose market had a price to check. */
+  checked: number;
+  /** Rules that fired in this check. */
+  triggered: number;
+  /** Markets whose source could not be read just now. */
+  failedMarkets: MarketId[];
 };
 
-export type AppInfo = {
-  version: string;
-  name: string;
-  isPackaged: boolean;
-  platform: string;
-  arch: string;
-  electron: string;
-  node: string;
-  chrome: string;
-  userData: string;
+export type SavedView = {
+  id: string;
+  marketId: string;
+  surface: string;
+  quoteId?: string;
+  createdAt: string;
 };
 
 export type UpdaterStatus = {
   state:
     | "idle"
+    /** This copy cannot update itself (development, portable, macOS), or the user turned it off. */
     | "disabled"
-    | "unavailable"
     | "checking"
     | "up-to-date"
     | "available"
@@ -67,147 +74,70 @@ export type UpdaterStatus = {
     | "downloaded"
     | "installing"
     | "error";
-  at?: string;
   version?: string;
   percent?: number;
-  bytesPerSecond?: number;
   error?: string;
 };
 
-export type WatchlistItem = {
+export type InstitutionalFeedStatus = {
   id: string;
-  label: string;
-  marketId: string;
-  surface: string;
-  quoteId?: string;
-  createdAt: string;
+  provider: string;
+  /** credentials-found: variables are set, but this app has no data connection for it. */
+  status: "not-configured" | "credentials-found";
+  /** Environment variables the feed would need. */
+  variables: string[];
+  docUrl: string;
 };
 
-export type WatchlistPayload = {
-  version: number;
-  items: WatchlistItem[];
-};
+export type AppInfo = { version: string; electron: string; platform: string; arch: string };
 
-export type BacktestSummary = {
-  id: string;
-  savedAt: string;
-  bytes: number;
-};
-
-export type BacktestRecord = {
-  id: string;
-  savedAt: string;
-  payload: unknown;
-};
-
-export type ExportResult = {
-  canceled: boolean;
-  filePath?: string;
-};
-
-export type CsvExportPayload = {
-  rows: Array<Record<string, unknown>>;
-  columns?: string[];
-  defaultName?: string;
-};
-
-export type PdfExportPayload = {
-  defaultName?: string;
-  landscape?: boolean;
-  pageSize?: string;
-};
+export type ExportResult = { canceled: boolean; filePath?: string };
 
 export type DesktopBridge = {
-  version?: string;
+  /** Something is on the screen; the main process shows the window only then. */
+  notifyRendererReady: () => Promise<void>;
 
-  notifyRendererReady?: () => void;
-  reportRendererStartupFailure?: (payload: RendererStartupFailurePayload) => void;
+  refreshConnectedSources: () => Promise<LivePayload>;
+  getLiveQuoteHistory: (request: { quoteId: string; range: QuoteRange }) => Promise<SeriesPoint[]>;
+  institutionalFeedsStatus: () => Promise<InstitutionalFeedStatus[]>;
 
-  refreshConnectedSources?: () => Promise<unknown>;
-  getLiveQuoteHistory?: (options: { quoteId: string; range: string }) => Promise<unknown>;
+  getAppSettings: () => Promise<AppSettings>;
+  saveAppSettings: (partial: Partial<AppSettings>) => Promise<AppSettings>;
+  getAppInfo: () => Promise<AppInfo>;
+  openUserDataFolder: (subfolder: "" | "logs") => Promise<void>;
+  /** Shown only while notifications are switched on; resolves to whether it was shown. */
+  showNotification: (notice: { title: string; body: string }) => Promise<boolean>;
 
-  openExternal?: (url: string) => Promise<void>;
-  minimizeWindow?: () => Promise<void>;
-  toggleMaximizeWindow?: () => Promise<boolean>;
-  closeWindow?: () => Promise<void>;
-  isWindowMaximized?: () => Promise<boolean>;
+  alertsLoad: () => Promise<AlertRule[]>;
+  alertsAdd: (rule: NewAlertRule) => Promise<AlertRule[]>;
+  alertsRemove: (id: string) => Promise<AlertRule[]>;
+  alertsSetEnabled: (id: string, enabled: boolean) => Promise<AlertRule[]>;
+  alertsCheckNow: () => Promise<AlertCheckResult>;
 
-  getAppSettings?: () => Promise<AppSettings | null>;
-  saveAppSettings?: (partial: Partial<AppSettings>) => Promise<AppSettings | null>;
+  savedViewsLoad: () => Promise<SavedView[]>;
+  savedViewsAdd: (view: SavedView) => Promise<SavedView[]>;
+  savedViewsRemove: (id: string) => Promise<SavedView[]>;
 
-  getAppInfo?: () => Promise<AppInfo>;
-  openUserDataFolder?: (sub?: "" | "logs" | "backtests") => Promise<string>;
+  updaterStatus: () => Promise<UpdaterStatus>;
+  updaterCheck: () => Promise<UpdaterStatus>;
+  updaterDownload: () => Promise<UpdaterStatus>;
+  updaterInstall: () => Promise<UpdaterStatus>;
 
-  updaterStatus?: () => Promise<UpdaterStatus>;
-  updaterCheck?: () => Promise<UpdaterStatus>;
-  updaterDownload?: () => Promise<UpdaterStatus>;
-  updaterInstall?: () => Promise<UpdaterStatus>;
-
-  exportCsv?: (payload: CsvExportPayload) => Promise<ExportResult>;
-  exportPdf?: (payload: PdfExportPayload) => Promise<ExportResult>;
-  exportMarkdown?: (payload: {
-    rows?: Array<Record<string, unknown>>;
-    columns?: string[];
-    title?: string;
-    intro?: string;
-    defaultName?: string;
+  exportPdf: (options: { defaultName: string }) => Promise<ExportResult>;
+  exportCsv: (table: {
+    defaultName: string;
+    columns: string[];
+    rows: Array<Array<string | number | null>>;
   }) => Promise<ExportResult>;
-
-  analyticsTrack?: (payload: {
-    name: string;
-    properties?: Record<string, string | number | boolean>;
-  }) => Promise<void>;
-  analyticsSetEnabled?: (value: boolean) => Promise<boolean>;
-
-  watchlistLoad?: () => Promise<WatchlistPayload>;
-  watchlistAdd?: (item: WatchlistItem) => Promise<WatchlistPayload>;
-  watchlistRemove?: (id: string) => Promise<WatchlistPayload>;
-  watchlistClear?: () => Promise<WatchlistPayload>;
-
-  backtestList?: () => Promise<BacktestSummary[]>;
-  backtestSave?: (payload: { id: string; body: unknown }) => Promise<BacktestSummary | null>;
-  backtestLoad?: (id: string) => Promise<BacktestRecord | null>;
-  backtestRemove?: (id: string) => Promise<boolean>;
-
-  alertsLoad?: () => Promise<AlertsPayload>;
-  alertsAdd?: (rule: AlertRule) => Promise<AlertsPayload>;
-  alertsRemove?: (id: string) => Promise<AlertsPayload>;
-  alertsSetEnabled?: (id: string, enabled: boolean) => Promise<AlertsPayload>;
-  alertsClear?: () => Promise<AlertsPayload>;
-  alertsEvaluateNow?: () => Promise<{ ok: boolean }>;
-
-  institutionalFeedsList?: () => Promise<Array<{ id: string; provider: string }>>;
-  institutionalFeedsStatus?: () => Promise<
-    Array<{
-      status: "ready" | "not-configured" | "error";
-      provider: string;
-      message: string;
-      docUrl?: string;
-    }>
-  >;
 };
 
+/** Undefined when the page is opened in a normal browser instead of the app. */
 export function getBridge(): DesktopBridge | undefined {
-  if (typeof window === "undefined") return undefined;
   return (window as typeof window & { desktopBridge?: DesktopBridge }).desktopBridge;
 }
 
-export async function loadAppSettings(): Promise<AppSettings | null> {
-  const bridge = getBridge();
-  if (!bridge?.getAppSettings) return null;
-  try {
-    return await bridge.getAppSettings();
-  } catch {
-    return null;
-  }
-}
-
-export async function saveAppSettings(partial: Partial<AppSettings>): Promise<AppSettings | null> {
-  const bridge = getBridge();
-  if (!bridge?.saveAppSettings) return null;
-  try {
-    return await bridge.saveAppSettings(partial);
-  } catch {
-    return null;
-  }
+/** Message of a failed call without the prefix that Electron puts in front of it. */
+export function errorText(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, "");
 }

@@ -1,240 +1,118 @@
-# C-Quant Architecture
+# Architecture
 
-A short tour of how the desktop app is wired so a new contributor can be
-productive without reading every file.
+C-Quant is an Electron app. The main process reads the price sources and stores the settings of the
+user; the page shows and explains the data. There is no server.
 
-## Process model
-
-C-Quant is an Electron app. Three execution contexts:
-
-| Context | Code | Responsibilities |
-|---|---|---|
-| Main process | `electron/**/*.js` | Window lifecycle, IPC handlers, file I/O, fetching from official sources, persistence (settings, window state), logging, CSP injection |
-| Preload | `electron/preload.js` | Bridge that exposes a typed, allow-listed API to the renderer via `contextBridge.exposeInMainWorld("desktopBridge", …)` |
-| Renderer | `src/**` | React 19 UI: market boards, drivers, sources, copilot. Reads/writes settings via the bridge |
-
-Security baseline:
-- `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `webSecurity: true`
-- Strict Content-Security-Policy injected from the main session via
-  `session.webRequest.onHeadersReceived` (no inline scripts in production)
-- Every IPC handler calls `assertTrustedSender()` to reject calls from
-  origins other than the dev server or the bundled `dist/index.html`
-- All external URLs go through `normalizeExternalUrl()` which only allows
-  `http:` / `https:` and routes them to `shell.openExternal`
-
-## Main-process modules
-
-| File | Role |
-|---|---|
-| `electron/main.js` | App lifecycle, window creation, IPC handlers, CSP injection, crash reporter, process error handlers |
-| `electron/security.js` | Pure helpers: `isTrustedAppUrl`, `normalizeExternalUrl`, `sanitizeQuoteHistoryPayload`, `escapeHtml`, `buildContentSecurityPolicy` |
-| `electron/cache.js` | TTL + LRU cache used by `liveSources` |
-| `electron/logger.js` | File-rotating logger that writes to `<userData>/logs/cquant.log` (1MB rotation, 4 keep) |
-| `electron/windowState.js` | Persists window position, size, and maximized state across launches |
-| `electron/appSettings.js` | User-facing settings (theme, locale, reduced motion, last surface/market) |
-| `electron/liveSources.js` | Public-source fetchers for EU/Korea/China carbon markets |
-| `electron/autoUpdate.js` | `electron-updater` wrapper. Disabled in dev + by `CQUANT_DISABLE_UPDATER=1`. Status broadcast via IPC |
-| `electron/sentry.js` | Optional crash upload via `@sentry/electron`. No-op unless `CQUANT_SENTRY_DSN` is set |
-| `electron/exporters.js` | `printToPDF` + RFC 4180 CSV serializer. Save dialog mediated by main |
-| `electron/watchlist.js` | Pinned-view archive with validation, capped at 64 entries |
-| `electron/backtests.js` | Generic JSON archive at `<userData>/backtests/`, 4 MB cap, ID-validated. IPC + `BacktestDrawer` are wired (`backtest-save/load/list/remove`), but no renderer code currently calls `backtestSave` — the drawer is empty by default until a strategy backtest producer is implemented |
-| `electron/analytics.js` | Opt-in event dispatcher. No-op unless `analyticsEnabled` setting + `CQUANT_ANALYTICS_ENDPOINT` env var both set |
-
-## Renderer architecture
+## From a source to the screen
 
 ```
-src/main.tsx
-  └─ <StartupErrorBoundary>          — catches errors before renderer-ready
-        └─ <ThemeProvider>           — theme + locale + reduced-motion, persisted via bridge
-             └─ <ToastProvider>      — passive notifications (4 max, auto-dismiss)
-                  └─ <CommandPaletteProvider>  — Cmd/Ctrl+K palette
-                       ├─ <AppShellExtensions/>  — registers commands, skip-link, drawers, banner
-                       └─ <RuntimeErrorBoundary> — catches errors after mount
-                              └─ <App/>     — surfaces (Command, Desk, Drivers, Sources)
+electron/sources/*.js      one file per source: request, parse, check
+electron/liveSources.js    all sources in one answer, with the last good values
+        │  ipcMain ⇄ electron/preload.js ⇄ window.desktopBridge
+src/lib/liveData.tsx       asks every five minutes, soon after the start, and on focus
+src/surfaces/*.tsx         the four screens
 ```
 
-Surfaces (`src/components/surfaces/*.tsx`) are the four major workspaces.
-`App.tsx` owns market/surface state and routes to the correct surface.
+- `electron/cache.js` limits how often a source is asked. The files in `sources/` set the times; the
+  shortest ones are listed in [COMPLIANCE.md](COMPLIANCE.md).
+- A refresh waits up to ten seconds for a price and five for exchange rates and notices, so that one
+  slow source does not hold up the others. A later answer counts at the next refresh.
+- When a source fails, `liveSources.js` repeats its last values with the status `stale` and their own
+  date. Without earlier values, the source has the status `error` and no price. Nothing is estimated.
+- `src/types.ts` describes the answer (`LivePayload`), `src/lib/desktopBridge.ts` every function that
+  the page can call.
 
-### Design system
+## Main process (`electron/`)
 
-Tokens live in `src/styles.css :root`:
-- `--bg`, `--panel`, `--panel-muted`, `--panel-tint`
-- `--text-strong`, `--text-base`, `--text-soft`, `--text-mute`
-- `--accent`, `--accent-strong`, `--accent-soft`, `--accent-ink` (Claude orange)
-- `--green`, `--red`, `--yellow` (warm semantic palette)
-- `--rail`, `--rail-soft`
-- `--shadow`, `--shadow-soft`, `--shadow-lift`
-- `--radius-{sm,md,lg,xl}`, `--motion-{fast,base,slow}`, `--ease-{out,in-out}`
-- `--focus-ring`
+| File                                              | Task                                                                                                    |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `main.js`                                         | Starts the app and connects the parts below with the functions of the bridge                            |
+| `window.js`, `windowState.js`                     | The window, its place on the screen, and what happens when the page fails                               |
+| `tray.js`, `menu.js`, `identity.js`               | Tray icon, menu, and the name under which the system knows this copy of the app                         |
+| `preload.js`                                      | Exposes `window.desktopBridge`                                                                          |
+| `security.js`                                     | Content security policy, which page may use the bridge, which links may be opened                       |
+| `liveSources.js`, `sources/`, `cache.js`          | Prices and exchange rates                                                                               |
+| `institutionalFeeds.js`                           | List of the licensed data services that are not connected                                               |
+| `alerts.js`                                       | Alert rules, checked every five minutes                                                                 |
+| `appSettings.js`, `savedViews.js`, `jsonStore.js` | Files in the profile folder. A damaged file is kept as `*.corrupt`                                      |
+| `exporters.js`                                    | CSV and PDF                                                                                             |
+| `autoUpdate.js`                                   | Looks for new releases, downloads one when the user asks, and installs it at once or when the app quits |
+| `logger.js`                                       | `logs/cquant.log`, without the name of the home folder                                                  |
 
-Dark theme overrides live in `:root[data-theme="dark"]`. The OS preference is followed when the user has not explicitly set a theme.
+These files are plain CommonJS and run without a build step.
 
-`src/styles.claude.css` adds shell-level refinements (skip link, focus rings,
-scrollbars, toasts, command palette, theme toggle, skeletons).
+The page runs in a sandbox with context isolation and without Node.js. Its content security policy
+allows no network access and no inline scripts. Every call of the bridge is refused unless it comes
+from the page of the app. Links open in the browser, and only `http` and `https` are allowed. The page
+cannot navigate to another address.
 
-### Typography
+## Page (`src/`)
 
-- **UI**: `Inter Variable` via `@fontsource-variable/inter`
-- **Display**: `Fraunces Variable` via `@fontsource-variable/fraunces`
-- Both are bundled to `dist/assets/` so the production app is fully
-  self-hosted — no external font requests, no CSP concerns.
+| Folder                | Content                                                                                                        |
+| --------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `main.tsx`, `App.tsx` | Contexts, navigation and header                                                                                |
+| `surfaces/`           | Overview, Prices, Drivers and Sources                                                                          |
+| `components/`         | Charts, tables, drawers, search, welcome window                                                                |
+| `lib/`                | Contexts for data, language, theme and navigation, the command palette and toasts, and the logic without React |
+| `data/`               | The researched content; every statement has a source                                                           |
 
-## Persistence
+The logic that decides what the user reads is in functions without React, each with its own tests:
 
-| Where | What | Format |
-|---|---|---|
-| `<userData>/settings.json` | Theme, locale, reduced motion, last surface/market | JSON |
-| `<userData>/window-state.json` | Window x/y/width/height + maximized | JSON |
-| `<userData>/watchlist.json` | Pinned views (max 64) | JSON |
-| `<userData>/backtests/<id>.json` | Saved backtest runs (one file per run) | JSON |
-| `<userData>/logs/cquant.log` | Rotating log (1 MB × 4 files) | Plaintext |
-| `<userData>/logs/startup-diagnostics.log` | Append-only renderer-startup events | Plaintext |
-| `localStorage` | Mirrored locale/surface/market for instant first paint | Key-value |
+- `lib/marketRead.ts`: the word for the last four weeks and the data checks
+- `lib/catalystTriggerDetector.ts`: compares the conditions with live data
+- `lib/eventStudy.ts`: how prices moved around past events, and which results pass the tests
+- `lib/compare.ts`, `lib/chartData.ts`: common base of two price series, points of the charts
 
-## Live sources
+[MODEL_CARD.md](MODEL_CARD.md) explains their rules and limits.
 
-`electron/liveSources.js` fetches public official feeds:
+| File in `data/`                                         | Content                                                     |
+| ------------------------------------------------------- | ----------------------------------------------------------- |
+| `markets/`                                              | Rules and price drivers of the three markets                |
+| `catalystScenarios.ts`                                  | Combinations of conditions                                  |
+| `catalystEventLog.ts`                                   | Dated events for the event study                            |
+| `officialMonthlyCloses.ts`, `historicalPriceAnchors.ts` | Month-end prices for the event study, as an index           |
+| `catalystCalibration.ts`                                | Settings of the event study and the date of the last review |
+| `materialsResearch.ts`                                  | Technologies that lower emissions                           |
+| `sources.ts`, `surrenderDeadlines.ts`                   | Data sources, comparison products and deadlines             |
 
-- **EU ETS**: EEX EU ETS auctions (workbook/page)
-- **K-ETS**: KRX ETS information platform + KRX Open API sample
-- **China ETS**: MEE carbon-market feed, Shanghai Environment & Energy bulletin
-- **Reference tapes**: Yahoo Finance v8 chart endpoint (ICE EUA, KRBN, TTF, etc.)
+`npm run prices:update` writes `officialMonthlyCloses.ts` from the official files. The other files are
+edited by hand.
 
-Cache: `createTtlCache({ maxEntries: 256 })` with per-entry TTL. Expired
-entries are pruned lazily on overflow before LRU eviction.
+Texts exist in Korean and English next to each other, as `t("…", "…")` or `{ ko, en }`. The styles are
+in three files: `styles.css` (colours, shared parts, screens), `styles.charts.css` and
+`styles.overlays.css`.
 
-The KRX Open API requires a registered AUTH_KEY per user. Set
-`CQUANT_KRX_AUTH_KEY` in the environment; without it, the K-ETS adapter
-fails with a configuration error.
+## What is stored
 
-## Testing
+Everything stays in the profile folder: `%APPDATA%\c-quant` on Windows,
+`~/Library/Application Support/c-quant` on macOS and `~/.config/c-quant` on Linux. During development it
+is called `C-Quant Dev`.
 
-| Suite | Runner | Scope |
-|---|---|---|
-| `tests/*.test.js` | Vitest | Security helpers, cache, settings, window state |
-| `tests/localization-*.test.mjs` | Node `node:test` | Localization helpers (carried over from upstream) |
+| File                | Content                           |
+| ------------------- | --------------------------------- |
+| `settings.json`     | Settings                          |
+| `watchlist.json`    | Saved views                       |
+| `alerts.json`       | Alert rules                       |
+| `window-state.json` | Place and size of the window      |
+| `logs/`             | The log and up to four older ones |
 
-`npm run test:all` runs both. CI runs them as separate steps so a failure
-in one suite doesn't mask the other.
+The page also keeps the last screen and the last prices in the `localStorage` of the same folder.
 
-## Build pipeline
+## Tests
 
-```
-npm run dev                 # Vite + Electron, concurrent
-npm run type-check          # tsc --noEmit
-npm run lint                # eslint flat config
-npm run format[:check]      # prettier
-npm test                    # vitest
-npm run test:node           # node:test
-npm run test:all            # both
-npm run build               # type-check + vite build
-npm run bundle:check        # enforce bundle budgets
-npm run ci:verify           # node --check on every electron entry point + scripts
-npm run calibration:check   # 90-day freshness gate on scenario calibration
-npm run package:dir         # unpacked Electron build
-npm run package:portable    # portable .exe
-npm run package:nsis        # installer .exe (auto-update wired)
-npm run package:mac         # macOS dmg + zip (advisory)
-npm run package:linux       # Linux AppImage + deb (advisory)
-npm run smoke:dir | smoke:portable | smoke:release
-npm run e2e                 # Playwright Electron smoke
-```
+- `tests/` holds the unit tests (Vitest) for the logic, the main process and the content, for example
+  that no text is missing in one of the languages. No test needs the network.
+- `e2e/` starts the built app with Playwright and made-up prices. `scripts/capture-screenshots.mjs` takes
+  the pictures of the documentation in the same way.
+- `scripts/smoke-cquant.ps1` starts the packaged app on Windows and reads its log.
+- `scripts/check-*.mjs` check the size of the bundle, damaged characters, the syntax of the main process
+  and the age of the last review.
 
-Pick the lowest tier that exercises your change; the CI gates that run on
-every push are described in [CONTRIBUTING.md](../.github/CONTRIBUTING.md).
+[CONTRIBUTING.md](../.github/CONTRIBUTING.md) lists the commands.
 
-Bundle budgets (`scripts/check-bundle-size.mjs`):
+## Build and release
 
-| Asset | Limit |
-|---|---|
-| `index-*.js` (main) | 420 KB |
-| `vendor-react-*.js` | 250 KB |
-| `vendor-charts-*.js` | 250 KB |
-| `index-*.css` | 80 KB |
-
-Adjust deliberately when a feature requires more headroom.
-
-## CI
-
-[.github/workflows/ci.yml](../.github/workflows/ci.yml) runs on a 3-OS
-matrix on every push and PR:
-
-- `windows-latest` — primary; matches the Windows package target.
-- `macos-latest` — advisory; allowed to fail until cross-platform packaging stabilises.
-- `ubuntu-latest` — advisory; same.
-
-Steps (per OS):
-
-1. Install (`npm ci`)
-2. Type check
-3. Lint (continue-on-error until backlog is cleared)
-4. Format check (continue-on-error)
-5. Vitest
-6. node:test localization suite
-7. `node --check` on Electron entry points + scripts (`ci:verify`)
-8. Calibration freshness gate (`calibration:check`)
-9. `vite build`
-10. Bundle size budget
-11. Playwright Electron smoke (`e2e`)
-
-GitHub Actions is the only CI gate; the former CircleCI mirror was
-removed in the 2026-07-20 repository slimming round.
-
-## Renderer libraries
-
-### Shell / chrome
-
-| File | Role |
-|---|---|
-| `src/lib/theme.tsx` | Theme/locale/reduced-motion provider; persists via bridge |
-| `src/lib/toast.tsx` | Passive notifications (max 4, auto-dismiss, ARIA live) |
-| `src/lib/commandPalette.tsx` | ⌘K palette with fuzzy search + keyboard nav |
-| `src/lib/AppShellExtensions.tsx` | Wires all shell-level chrome and Cmd+K commands |
-| `src/lib/RuntimeErrorBoundary.tsx` | Catches render errors after the app has mounted; offers Reset + Reload |
-| `src/lib/UpdateNotice.tsx` | Top-of-viewport banner for updater state |
-| `src/lib/WatchlistDrawer.tsx` | Right-aligned modal listing pinned views |
-| `src/lib/BacktestDrawer.tsx` | Right-aligned modal listing saved backtests |
-| `src/lib/DropZone.tsx` | Window-wide CSV drag-drop with `cquant:csv-dropped` event |
-| `src/lib/firstRun.tsx` | Three-step welcome sequence on first launch |
-| `src/lib/i18n.ts` | Additive message catalog (tt(locale, key, params)) |
-| `src/lib/indicators.ts` | Pure SMA/EMA/RSI/Bollinger/log-returns/correlation |
-| `src/lib/desktopBridge.ts` | Typed handle on `window.desktopBridge` |
-
-### Decision-support model layer (v1.2 / v1.3)
-
-| File | Role |
-|---|---|
-| `src/lib/forecast.ts` | Linear weighted sum forecast estimator (intentionally simple, intentionally not OOS-validated) |
-| `src/lib/walkForward.ts` | Generic walk-forward harness: `runWalkForward`, `samplesFromPriceSeries`, `makeBaselineDirectionalModel`. Reviewer-facing track for the forecast estimator |
-| `src/lib/eventStudy.ts` | `evaluateEvent`, `aggregateByScenario`, `runEventStudy`. Calibrates catalyst-multiplier multipliers from a labeled event log |
-| `src/lib/catalystTriggerDetector.ts` | Real-time evaluator: freshness > 24h / price-jump 5d ≥ 5% / volume-jump ≥ 2× / proxy-divergence ≥ 4%. Surfaces "Active patterns now" cards |
-| `src/lib/localization.ts` | KO/EN parity helper; inline KO/EN dictionary used by `localizeText` / `localizeTextWithFallback` |
-
-## Power UX
-
-- **Cmd/Ctrl + K** — command palette: theme, locale toggle, motion,
-  reload, exports (PDF/CSV), watchlist pin, updates (check/download/install),
-  open data folders, about
-- **Floating theme toggle** (bottom-right) cycles light → system → dark
-- **Esc** — close palette / dismiss
-- **↑ / ↓** — navigate palette items
-- **Skip link** — first focusable element jumps to `#workspace-main`
-- **Focus rings** — visible on every interactive surface via
-  `:focus-visible`
-- **Reduced motion** — `prefers-reduced-motion` is honored automatically;
-  users can also toggle it manually
-- **Cross-app locale change** — Cmd+K locale flip dispatches a
-  `cquant:locale-change` `CustomEvent` that App.tsx listens to so the
-  workspace updates without a reload
-
-## Distribution
-
-| Concern | Surface | Operator action |
-|---|---|---|
-| Auto-update | `electron-updater` reading from GitHub releases | Push a release tag with `gh release create` and let the published artifacts feed clients |
-| Code signing (Windows) | electron-builder reads `CSC_LINK` + `CSC_KEY_PASSWORD` | Provide a `.pfx` cert path or HTTPS URL and password |
-| Code signing (macOS) | `CSC_NAME` + `APPLE_ID` + `APPLE_APP_SPECIFIC_PASSWORD` + `APPLE_TEAM_ID` | Developer ID + notarization secret |
-| Crash upload | `@sentry/electron` | Set `CQUANT_SENTRY_DSN` |
-| Disable updater | Per-machine env | Set `CQUANT_DISABLE_UPDATER=1` |
-| Cross-platform builds | electron-builder targets in `package.json#build` | `npm run package:mac`, `package:linux`, `package:nsis` |
+Vite writes the page to `dist/`, and electron-builder packs it with `electron/` and `assets/`. The
+settings are in the `build` section of `package.json`. A tag `v<version>` starts
+[release.yml](../.github/workflows/release.yml), which repeats all checks, builds the files for Windows,
+macOS and Linux and creates a draft release.

@@ -1,310 +1,239 @@
 import { describe, it, expect } from "vitest";
-import {
-  DEFAULT_DETECTOR_CONFIG,
-  detectActivePatterns,
-  detectScenarioTriggers
-} from "../src/lib/catalystTriggerDetector";
-import type { CatalystScenario, ConnectedSourcePayload } from "../src/types";
+import { catalystScenarios } from "../src/data/catalystScenarios";
+import { nextSurrender } from "../src/data/surrenderDeadlines";
+import { detectScenario, detectScenarios } from "../src/lib/catalystTriggerDetector";
+import type { CatalystScenario, ComponentCheck, LivePayload, MarketId } from "../src/types";
 
-const NOW = new Date("2026-04-29T12:00:00Z");
-
-const baseScenario: CatalystScenario = {
-  id: "test-scenario",
-  marketIds: ["eu-ets"],
-  name: "Test scenario",
-  windowLabel: "Now",
-  rarity: "watch",
-  expectedDirection: "higher",
-  components: [
-    {
-      driverId: "eu_supply_cap",
-      family: "Policy Supply",
-      variable: "Cap path / policy bulletin",
-      sign: "tighten",
-      threshold: "Bulletin within 24h"
-    },
-    {
-      family: "Power Complex",
-      variable: "TTF gas day-ahead spread",
-      sign: "tighten",
-      threshold: "5%+ over 5 days"
-    }
-  ],
-  interactionEffect: "amplify",
-  calibrationStatus: "heuristic",
-  calibratedAt: "2026-04-29",
-  playbook: "test",
-  whyItMatters: "test",
-  historicalAnchor: "test",
-  references: []
+const NOW = new Date("2026-08-10T03:00:00Z");
+const EMPTY: LivePayload = {
+  fetchedAt: NOW.toISOString(),
+  cards: [],
+  liveQuotes: [],
+  fx: { id: "ecb-rates", status: "error", rates: null },
+  chinaNotice: { id: "mee-notices", status: "error", latest: null }
 };
+/** One year of the won with a rate for each day. */
+const withWon = (usdKrw: Array<{ date: string; value: number }>): LivePayload => ({
+  ...EMPTY,
+  fx: { id: "ecb-rates", status: "connected", rates: { eurUsd: [], usdCny: [], usdKrw } }
+});
 
-function buildPayload(): ConnectedSourcePayload {
+const day = (offset: number) =>
+  new Date(Date.UTC(2026, 7, 10) + offset * 86_400_000).toISOString().slice(0, 10);
+
+/** `count` daily points that end on 2026-08-10. */
+const daily = (count: number, value: (index: number) => number) =>
+  Array.from({ length: count }, (_, i) => ({ date: day(i - count + 1), value: value(i) }));
+
+const text = { ko: "시험", en: "Test" };
+
+function scenario(marketId: MarketId, ...checks: Array<ComponentCheck | null>) {
   return {
-    fetchedAt: NOW.toISOString(),
-    cards: [
-      {
-        id: "eu",
-        marketId: "eu-ets",
-        sourceName: "EEX",
-        coverage: "EU ETS",
-        sourceUrl: "https://www.eex.com/",
-        status: "connected",
-        // 36 hours stale
-        asOf: "2026-04-28T00:00:00Z",
-        headline: "test",
-        summary: "test",
-        metrics: [{ label: "Official close", value: "100" }],
-        notes: [],
-        links: [],
-        series: [
-          { date: "2026-04-20", value: 100 },
-          { date: "2026-04-21", value: 100 },
-          { date: "2026-04-22", value: 100 },
-          { date: "2026-04-23", value: 100 },
-          { date: "2026-04-24", value: 105 },
-          // 10% jump over 5 days
-          { date: "2026-04-29", value: 110 }
-        ]
-      }
-    ],
-    liveQuotes: [],
-    warnings: []
-  };
+    ...catalystScenarios[0],
+    marketId,
+    components: checks.map((check) => ({
+      driverId: "test",
+      name: text,
+      condition: text,
+      direction: "context" as const,
+      ...(check ? { check } : {})
+    }))
+  } satisfies CatalystScenario;
 }
 
-describe("detectScenarioTriggers", () => {
-  it("flags freshness when card is older than threshold", () => {
-    const detection = detectScenarioTriggers(
-      baseScenario,
-      buildPayload(),
-      DEFAULT_DETECTOR_CONFIG,
-      NOW
-    );
-    const fresh = detection.components.find((c) => c.signal === "freshness");
-    expect(fresh).toBeDefined();
-    expect(fresh!.triggered).toBe(true);
-  });
-
-  it("flags price-jump when 5d % change exceeds threshold", () => {
-    const detection = detectScenarioTriggers(
-      baseScenario,
-      buildPayload(),
-      DEFAULT_DETECTOR_CONFIG,
-      NOW
-    );
-    const jump = detection.components.find((c) => c.signal === "price-jump");
-    expect(jump).toBeDefined();
-    expect(jump!.triggered).toBe(true);
-  });
-
-  it("scenario goes active when half or more components fire", () => {
-    const detection = detectScenarioTriggers(
-      baseScenario,
-      buildPayload(),
-      DEFAULT_DETECTOR_CONFIG,
-      NOW
-    );
-    expect(detection.active).toBe(true);
-    expect(detection.triggerRatio).toBeGreaterThanOrEqual(0.5);
-  });
-
-  it("returns testableCount = 0 cleanly when payload is empty", () => {
-    const empty: ConnectedSourcePayload = {
-      fetchedAt: NOW.toISOString(),
-      cards: [],
-      liveQuotes: [],
-      warnings: []
-    };
-    const detection = detectScenarioTriggers(baseScenario, empty, DEFAULT_DETECTOR_CONFIG, NOW);
-    // freshness component still classifies as freshness signal even
-    // without a card; but observation is null and triggered is false.
-    expect(detection.active).toBe(false);
-  });
-
-  it("untestable signal does not block testable components from firing", () => {
-    const scenario: CatalystScenario = {
-      ...baseScenario,
-      components: [
-        ...baseScenario.components,
-        {
-          family: "Qualitative narrative",
-          variable: "Operator narrative description only",
-          sign: "context",
-          threshold: "Operator-supplied judgement"
-        }
-      ]
-    };
-    const detection = detectScenarioTriggers(
-      scenario,
-      buildPayload(),
-      DEFAULT_DETECTOR_CONFIG,
-      NOW
-    );
-    expect(detection.componentCount).toBe(3);
-    expect(detection.testableCount).toBeLessThan(detection.componentCount);
-    expect(detection.active).toBe(true);
-  });
-});
-
-describe("detectActivePatterns", () => {
-  it("only returns scenarios with at least one testable component, sorted by trigger ratio", () => {
-    const all = detectActivePatterns([baseScenario], buildPayload(), DEFAULT_DETECTOR_CONFIG, NOW);
-    expect(all.length).toBe(1);
-    expect(all[0].testableCount).toBeGreaterThan(0);
-  });
-});
-
-describe("fx-jump signal", () => {
-  const fxScenario: CatalystScenario = {
-    ...baseScenario,
-    id: "fx-test",
-    components: [
+function withCard(
+  marketId: MarketId,
+  series: Array<{ date: string; value: number; coverRatio?: number }>
+): LivePayload {
+  return {
+    ...EMPTY,
+    cards: [
       {
-        family: "Macro and Financial",
-        variable: "USD/KRW",
-        sign: "tighten",
-        threshold: "USD/KRW > 1y trailing 90th percentile"
+        id: marketId,
+        marketId,
+        method: "official-file",
+        currency: "EUR",
+        status: "connected",
+        instrument: "TEST",
+        asOf: day(0),
+        price: 1,
+        changePct: 0,
+        series
       }
     ]
   };
+}
 
-  function payloadWithMacro(
-    eurUsd: Array<{ date: string; value: number }>
-  ): ConnectedSourcePayload {
-    return {
-      ...buildPayload(),
-      macroSeries: { eurUsd }
-    };
-  }
-
-  it("classifies USD/KRW components as fx-jump (not price-jump)", () => {
-    const detection = detectScenarioTriggers(
-      fxScenario,
-      payloadWithMacro([
-        { date: "2026-04-20", value: 1.08 },
-        { date: "2026-04-21", value: 1.08 },
-        { date: "2026-04-22", value: 1.08 },
-        { date: "2026-04-23", value: 1.08 },
-        { date: "2026-04-24", value: 1.08 },
-        { date: "2026-04-29", value: 1.08 }
-      ]),
-      DEFAULT_DETECTOR_CONFIG,
-      NOW
-    );
-    const fx = detection.components.find((c) => c.signal === "fx-jump");
-    expect(fx).toBeDefined();
-  });
-
-  it("fires when EUR/USD moves >= fxJumpPct over fxJumpWindow days", () => {
-    const detection = detectScenarioTriggers(
-      fxScenario,
-      payloadWithMacro([
-        { date: "2026-04-20", value: 1.1 },
-        { date: "2026-04-21", value: 1.1 },
-        { date: "2026-04-22", value: 1.1 },
-        { date: "2026-04-23", value: 1.1 },
-        { date: "2026-04-24", value: 1.1 },
-        // -2.7% over 5 days, exceeds default 1.5% fxJumpPct
-        { date: "2026-04-29", value: 1.07 }
-      ]),
-      DEFAULT_DETECTOR_CONFIG,
-      NOW
-    );
-    const fx = detection.components.find((c) => c.signal === "fx-jump");
-    expect(fx).toBeDefined();
-    expect(fx!.triggered).toBe(true);
-    expect(Math.abs(fx!.observed!)).toBeGreaterThan(2);
-  });
-
-  it("does not fire when EUR/USD is flat", () => {
-    const detection = detectScenarioTriggers(
-      fxScenario,
-      payloadWithMacro([
-        { date: "2026-04-20", value: 1.08 },
-        { date: "2026-04-21", value: 1.081 },
-        { date: "2026-04-22", value: 1.082 },
-        { date: "2026-04-23", value: 1.081 },
-        { date: "2026-04-24", value: 1.082 },
-        { date: "2026-04-29", value: 1.083 }
-      ]),
-      DEFAULT_DETECTOR_CONFIG,
-      NOW
-    );
-    const fx = detection.components.find((c) => c.signal === "fx-jump");
-    expect(fx).toBeDefined();
-    expect(fx!.triggered).toBe(false);
-  });
-
-  it("returns null observation when macro series is missing", () => {
-    const payload: ConnectedSourcePayload = { ...buildPayload(), macroSeries: undefined };
-    const detection = detectScenarioTriggers(fxScenario, payload, DEFAULT_DETECTOR_CONFIG, NOW);
-    const fx = detection.components.find((c) => c.signal === "fx-jump");
-    expect(fx).toBeDefined();
-    expect(fx!.observed).toBeNull();
-    expect(fx!.triggered).toBe(false);
-  });
-
-  it("USD/KRW component evaluates against usdKrw series when wired", () => {
-    const payload: ConnectedSourcePayload = {
-      ...buildPayload(),
-      macroSeries: {
-        usdKrw: [
-          { date: "2026-04-20", value: 1380 },
-          { date: "2026-04-21", value: 1380 },
-          { date: "2026-04-22", value: 1380 },
-          { date: "2026-04-23", value: 1380 },
-          { date: "2026-04-24", value: 1380 },
-          // +2.9% over 5 days — should fire
-          { date: "2026-04-29", value: 1420 }
-        ],
-        // EUR/USD flat — the picker should NOT use this for a USD/KRW component
-        eurUsd: [
-          { date: "2026-04-20", value: 1.08 },
-          { date: "2026-04-29", value: 1.08 }
-        ]
+function withBrent(series: Array<{ date: string; value: number }>): LivePayload {
+  return {
+    ...EMPTY,
+    liveQuotes: [
+      {
+        id: "brent-future",
+        status: "connected",
+        asOf: day(0),
+        price: 1,
+        changePct: 0,
+        currency: "USD",
+        series
       }
-    };
-    const detection = detectScenarioTriggers(fxScenario, payload, DEFAULT_DETECTOR_CONFIG, NOW);
-    const fx = detection.components.find((c) => c.signal === "fx-jump");
-    expect(fx).toBeDefined();
-    expect(fx!.triggered).toBe(true);
-    expect(fx!.note).toContain("USD/KRW");
+    ]
+  };
+}
+
+const stateOf = (check: ComponentCheck, payload: LivePayload, now = NOW) =>
+  detectScenario(scenario("k-ets", check), payload, now).components[0].state;
+
+describe("nextSurrender", () => {
+  it("counts to the next deadline and rolls over after it", () => {
+    // Without an offset, the time is the one on the user's clock.
+    const next = (marketId: MarketId, now: string) => nextSurrender(marketId, new Date(now));
+    expect(next("k-ets", "2026-08-01T12:00")).toEqual({ date: "2026-08-31", days: 30 });
+    expect(next("k-ets", "2026-08-31T00:30")).toEqual({ date: "2026-08-31", days: 0 });
+    expect(next("k-ets", "2026-08-31T23:30")).toEqual({ date: "2026-08-31", days: 0 });
+    expect(next("k-ets", "2026-09-01T00:30")).toEqual({ date: "2027-08-31", days: 364 });
+    expect(next("cn-ets", "2027-01-01T00:30")).toEqual({ date: "2027-12-31", days: 364 });
+  });
+});
+
+describe("detectScenario", () => {
+  it("tests the surrender window without any live data", () => {
+    const check = { kind: "surrender-window", weeks: 8 } as const;
+    expect(stateOf(check, EMPTY)).toBe("met");
+    expect(stateOf(check, EMPTY, new Date("2026-05-01T00:00:00Z"))).toBe("not-met");
   });
 
-  it("falls back to EUR/USD when component is generic and no usdKrw is wired", () => {
-    const genericFxScenario: CatalystScenario = {
-      ...fxScenario,
-      components: [
-        {
-          family: "Macro and Financial",
-          variable: "USD strength vs EUR",
-          sign: "tighten",
-          threshold: "EUR/USD < 1.05"
-        }
+  it("compares the average cover ratio of the last auctions", () => {
+    const check = { kind: "auction-cover", above: 2.5, auctions: 2 } as const;
+    const run = (ratios: Array<number | undefined>) =>
+      detectScenario(
+        scenario("eu-ets", check),
+        withCard(
+          "eu-ets",
+          ratios.map((coverRatio, i) => ({ date: day(i), value: 80, coverRatio }))
+        ),
+        NOW
+      ).components[0].state;
+    expect(run([1.2, 2.4, 2.7])).toBe("met");
+    expect(run([2.9, 2.6, 2.4])).toBe("not-met");
+    expect(run([2.9, undefined, 2.6])).toBe("no-data");
+  });
+
+  it("compares an exchange rate with its own past year", () => {
+    const payload = (last: number) =>
+      withWon(daily(250, (i) => (i === 249 ? last : 1300 + (i % 100))));
+    const percentile = {
+      kind: "fx-percentile",
+      pair: "usdKrw",
+      percentile: 90,
+      days: 250
+    } as const;
+    expect(stateOf(percentile, payload(1398))).toBe("met");
+    expect(stateOf(percentile, payload(1340))).toBe("not-met");
+    expect(stateOf(percentile, EMPTY)).toBe("no-data");
+  });
+
+  it("measures a move over calendar days, not over the number of points", () => {
+    const check = { kind: "quote-move", quoteId: "brent-future", risePct: 15, days: 42 } as const;
+    expect(stateOf(check, withBrent(daily(60, (i) => (i < 20 ? 70 : 85))))).toBe("met");
+    expect(stateOf(check, withBrent(daily(60, () => 80)))).toBe("not-met");
+    expect(stateOf(check, withBrent(daily(20, (i) => 70 + i)))).toBe("no-data");
+  });
+
+  it("compares the latest price with its average", () => {
+    const check = { kind: "price-vs-average", multiple: 2.5, days: 60 } as const;
+    expect(
+      stateOf(
+        check,
+        withCard(
+          "k-ets",
+          daily(60, (i) => (i === 59 ? 300 : 100))
+        )
+      )
+    ).toBe("met");
+    expect(
+      stateOf(
+        check,
+        withCard(
+          "k-ets",
+          daily(60, () => 100)
+        )
+      )
+    ).toBe("not-met");
+    expect(
+      stateOf(
+        check,
+        withCard(
+          "k-ets",
+          daily(30, () => 100)
+        )
+      )
+    ).toBe("no-data");
+  });
+
+  it("does not count a condition as met with old data", () => {
+    const later = (days: number) => new Date(NOW.getTime() + days * 86_400_000);
+    const cases: Array<[ComponentCheck, LivePayload]> = [
+      [
+        { kind: "price-vs-average", multiple: 2.5, days: 60 },
+        withCard(
+          "k-ets",
+          daily(60, (i) => (i === 59 ? 300 : 100))
+        )
+      ],
+      [
+        { kind: "quote-move", quoteId: "brent-future", risePct: 15, days: 42 },
+        withBrent(daily(60, (i) => (i < 20 ? 70 : 85)))
+      ],
+      [
+        { kind: "fx-percentile", pair: "usdKrw", percentile: 90, days: 250 },
+        withWon(daily(250, (i) => 1300 + i))
       ]
+    ];
+    for (const [check, payload] of cases) {
+      expect(stateOf(check, payload, later(5)), check.kind).toBe("met");
+      expect(stateOf(check, payload, later(6)), check.kind).toBe("no-data");
+    }
+  });
+
+  it("keeps the last auctions during the auction break", () => {
+    const check = { kind: "auction-cover", above: 1.5, auctions: 2 } as const;
+    const payload = withCard("eu-ets", [
+      { date: day(-3), value: 80, coverRatio: 2 },
+      { date: day(0), value: 80, coverRatio: 2 }
+    ]);
+    const inThreeWeeks = new Date(NOW.getTime() + 21 * 86_400_000);
+    const run = (inBreak: boolean) => {
+      const cards = payload.cards.map((card) => ({ ...card, inBreak }));
+      return detectScenario(scenario("eu-ets", check), { ...payload, cards }, inThreeWeeks)
+        .components[0].state;
     };
-    const payload: ConnectedSourcePayload = {
-      ...buildPayload(),
-      macroSeries: {
-        eurUsd: [
-          { date: "2026-04-20", value: 1.08 },
-          { date: "2026-04-21", value: 1.08 },
-          { date: "2026-04-22", value: 1.08 },
-          { date: "2026-04-23", value: 1.08 },
-          { date: "2026-04-24", value: 1.08 },
-          { date: "2026-04-29", value: 1.05 }
-        ]
-      }
-    };
-    const detection = detectScenarioTriggers(
-      genericFxScenario,
-      payload,
-      DEFAULT_DETECTOR_CONFIG,
-      NOW
-    );
-    const fx = detection.components.find((c) => c.signal === "fx-jump");
-    expect(fx).toBeDefined();
-    expect(fx!.note).toContain("EUR/USD");
+    expect(run(true)).toBe("met");
+    expect(run(false)).toBe("no-data");
+  });
+
+  it("is active only when two conditions are met", () => {
+    const window = { kind: "surrender-window", weeks: 8 } as const;
+    const oil = { kind: "quote-move", quoteId: "brent-future", risePct: 15, days: 42 } as const;
+    const oilRally = withBrent(daily(60, (i) => (i < 20 ? 70 : 85)));
+    expect(detectScenario(scenario("k-ets", window, oil), EMPTY, NOW).active).toBe(false);
+    expect(detectScenario(scenario("k-ets", window, null), oilRally, NOW).active).toBe(false);
+    expect(detectScenario(scenario("k-ets", window, oil, null), oilRally, NOW)).toMatchObject({
+      active: true,
+      metCount: 2
+    });
+  });
+});
+
+describe("shipped scenarios", () => {
+  it("reports no scenario as active when no data is connected", () => {
+    const detections = detectScenarios(catalystScenarios, EMPTY, NOW);
+    expect(detections).toHaveLength(catalystScenarios.length);
+    expect(detections.filter((detection) => detection.active)).toEqual([]);
+  });
+
+  it("lists the scenarios with the most met conditions first", () => {
+    const counts = detectScenarios(catalystScenarios, EMPTY, NOW).map((d) => d.metCount);
+    expect(counts).toEqual([...counts].sort((a, b) => b - a));
   });
 });
