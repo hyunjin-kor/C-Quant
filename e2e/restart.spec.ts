@@ -16,9 +16,10 @@ test.describe("on the first start", () => {
 
 test("the language and the theme survive a restart", async ({ start }) => {
   const first = await start();
-  await first.page.getByRole("button", { name: "한국어" }).click();
-  await first.page.getByRole("button", { name: "설정" }).click();
-  await first.page.getByRole("button", { name: "어둡게" }).click();
+  await first.page.getByRole("button", { name: "Settings" }).click();
+  const settings = first.page.getByRole("dialog");
+  await settings.getByRole("button", { name: "한국어" }).click();
+  await settings.getByRole("button", { name: "어둡게" }).click();
 
   const { page } = await start();
   await expect(page.locator("html")).toHaveAttribute("lang", "ko");
