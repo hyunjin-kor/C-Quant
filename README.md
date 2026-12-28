@@ -1,126 +1,138 @@
 <p align="center">
-  <img src="assets/app-icon.png" alt="C-Quant" width="160" height="160"/>
+  <img src="assets/app-icon.png" alt="" width="112" height="112"/>
 </p>
 
 <h1 align="center">C-Quant</h1>
 
-<p align="center">A desktop research terminal for the three big compliance carbon markets.</p>
+<p align="center">
+  The official prices of three carbon markets on your desktop: EU ETS, K-ETS and China's national ETS.
+</p>
 
 <p align="center">
   <a href="https://github.com/hyunjin-kor/C-Quant/actions/workflows/ci.yml"><img src="https://github.com/hyunjin-kor/C-Quant/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"/></a>
-  <a href=".nvmrc"><img src="https://img.shields.io/badge/node-%3E%3D24-brightgreen" alt="Node 24+"/></a>
-  <a href="https://github.com/hyunjin-kor/C-Quant/releases"><img src="https://img.shields.io/github/v/release/hyunjin-kor/C-Quant?color=6366f1" alt="Latest release"/></a>
+  <a href="https://github.com/hyunjin-kor/C-Quant/releases"><img src="https://img.shields.io/github/v/release/hyunjin-kor/C-Quant" alt="Latest release"/></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"/></a>
 </p>
 
-C-Quant pulls official data from the EU ETS, Korea's K-ETS, and China's national ETS, and turns it into one daily read: buy, hold, or reduce. It shows its work. Every number links back to the source it came from, every freshness badge tells you how old that source is, and every model multiplier says whether it was backtested or is still a placeholder.
-
-It is decision support, not a trading tool. It doesn't place orders, hold assets, or give individualized trade instructions.
+<p align="center"><b>English</b> · <a href="README.ko.md">한국어</a></p>
 
 <p align="center">
-  <img src="docs/images/shot-command-light.png" alt="C-Quant Command surface: official anchors, live comparison charts, and posture for all three markets" width="100%"/>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark-en.png"/>
+    <img src="docs/images/overview-light-en.png" alt="Overview screen with the official price of each market, the last four weeks and the conditions met now" width="100%"/>
+  </picture>
+  <br/><sub>The prices in the pictures are made up.</sub>
 </p>
 
-## Install & run
+C-Quant reads the prices that the exchanges publish and shows them with their source and date. Next to
+them it explains what moves each market, from the cap and the auctions to gas prices, with a source for
+every statement. It is for people who follow carbon prices and want to check where each number comes
+from. The whole app is available in English and Korean.
 
-Download the latest packaged build from the [Releases](https://github.com/hyunjin-kor/C-Quant/releases) page:
+- **Overview:** the latest official prices, how they moved in the last four weeks, and the next
+  surrender deadlines.
+- **Prices:** charts of the official prices, and a comparison with listed products such as CO2.L and
+  KRBN.
+- **Drivers:** price drivers, combinations of conditions to watch, and past policy events with the
+  price move around them.
+- **Sources:** the publisher, access method, connection and date of everything the app reads.
 
-- **`C-Quant-<version>-portable.exe`** — no installer, runs from anywhere. Best for a quick look.
-- **`C-Quant-Setup-<version>.exe`** — Windows installer with auto-update wired in.
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="docs/images/prices-light-en.png"><img src="docs/images/prices-light-en.png" alt="Prices screen with a table of the three markets and a chart of the K-ETS price"/></a>
+      <br/><sub><b>Prices</b>: the three markets side by side, then the chart of one</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/images/drivers-light-en.png"><img src="docs/images/drivers-light-en.png" alt="Drivers screen with the price drivers of the K-ETS, their importance and direction"/></a>
+      <br/><sub><b>Drivers</b>: what moves the price, and in which direction</sub>
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/images/sources-light-en.png"><img src="docs/images/sources-light-en.png" alt="Sources screen with the publisher, connection and date of each source"/></a>
+      <br/><sub><b>Sources</b>: where every number comes from</sub>
+    </td>
+  </tr>
+</table>
 
-The binaries aren't code-signed yet, so on first launch Windows SmartScreen shows a warning. Click **More info → Run anyway**. macOS `.dmg` and Linux `AppImage` builds are attached to each release too, but Windows 10/11 is the primary target.
+It also notifies you when a price moves by a percentage that you choose, or when there has been no
+new price for some days.
 
-That's the whole setup — no account, no API key, no configuration. The app opens straight onto live official anchors.
+> [!NOTE]
+> C-Quant is for information only. It takes no orders, makes no price forecasts and gives no
+> investment advice.
 
-## How a session goes
+## Install
 
-You open the app and land on **Command**: prices for all three markets, a chart comparing the official close against listed proxies, and a short memo saying what the current posture is and why. The typical loop is the same every day — read the official anchor, compare it with the listed tape, check what's firing, decide the posture.
+Download the file for your system from the
+[latest release](https://github.com/hyunjin-kor/C-Quant/releases/latest). There is no account and no
+key to set up. Windows 10 and 11 are the main platform. The files for macOS and Linux are built
+automatically and are tested less.
 
-From the left rail you move between four surfaces:
+| System  | File                                                              | Updates                                                  |
+| ------- | ----------------------------------------------------------------- | -------------------------------------------------------- |
+| Windows | `C-Quant-Setup-<version>.exe`                                     | The app tells you; download and install it there         |
+| Windows | `C-Quant-<version>-portable.exe` (runs without installing)        | Quit the old copy from the tray, then start the new file |
+| macOS   | `C-Quant-<version>-arm64.dmg` (Apple silicon), `-x64.dmg` (Intel) | Download the new file yourself                           |
+| Linux   | `C-Quant-<version>-x86_64.AppImage`, `-amd64.deb`                 | The app tells you; download and install it there         |
 
-**Drivers** shows the factor structure behind each market's posture — six research-backed families (policy, power, fuel switching, macro, weather, liquidity) tilted up, down, or neutral — plus which catalyst scenarios are firing right now, ranked by the research-backed driver weights and interaction strength, with the calibration evidence behind each multiplier laid out next to it.
+The files are not code-signed, so your system will warn you:
 
-<p align="center">
-  <img src="docs/images/shot-drivers-light.png" alt="Drivers surface: cross-market driver structure and active catalyst scenarios" width="100%"/>
-</p>
+- **Windows:** choose **More info**, then **Run anyway**. If Smart App Control is on, Windows blocks
+  unsigned apps that it does not know, and you cannot make an exception for a single app.
+- **macOS:** open the app once, then allow it under **System Settings > Privacy & Security > Open
+  Anyway**. The macOS files have not been tried on a real Mac yet.
 
-**Sources** lists where every datum came from, how it was accessed, and when it was last fresh — the screen to open in a compliance review. **Desk** narrows to a single market when you're writing a brief, keeping the other two in the margin for context.
+On Linux, make the AppImage executable first. On Ubuntu 22.04 and later it also needs the package
+`libfuse2` (`libfuse2t64` since 24.04). The deb file does not.
 
-<p align="center">
-  <img src="docs/images/shot-sources-light.png" alt="Sources surface: access method, freshness, and status for every official anchor" width="100%"/>
-</p>
+[Using C-Quant](docs/USAGE.md) explains the screens, alerts, shortcuts and files.
 
-There's a command palette on **Ctrl/⌘ + K** for jumping between markets and surfaces without leaving the keyboard.
+## Data
 
-## Fully localized (한국어 · English)
+| Market | Official price                                    | Source                                                                                                              |
+| ------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| EU ETS | Auction clearing price of EU allowances           | [EEX](https://www.eex.com/en/markets/environmentals/eu-ets1-eu-ets2-auctions/eu-ets1-auctions), official file       |
+| K-ETS  | Closing price of the most traded allowance year   | [Korea Exchange](https://ets.krx.co.kr/contents/ETS/03/03010000/ETS03010000.jsp), official web flow or KRX Open API |
+| China  | Composite closing price of the national allowance | [Shanghai Environment and Energy Exchange](https://shyx.cneeex.com/), official web flow                             |
 
-The entire interface — every scenario name, driver label, source note, and status badge — ships in Korean and English, switchable from the top-left toggle. Korean is the default.
+"Official web flow" means that the app asks for the same data as the public web page. Exchange rates
+come from the European Central Bank. Comparison products come from an unofficial Yahoo Finance feed and
+are shown apart from the official prices. When a source fails, the app shows the last value with its own
+date, or no value at all. It never fills a gap with an estimate.
 
-<p align="center">
-  <img src="docs/images/shot-command-light-ko.png" alt="C-Quant Command surface in Korean" width="100%"/>
-</p>
+The data belongs to its publishers, and most of them restrict reuse. Read
+[Data terms and limits of use](docs/COMPLIANCE.md) before you publish or redistribute anything.
 
-## Where the data comes from
+## How far you can trust it
 
-Official anchors first: the EEX auction workbook for the EU, the KRX ETS platform for Korea, and MEE bulletins for China. The KRX anchor uses the same public web request the KRX price page performs — no API key needed — including the in-session live snapshot during market hours (10:00–12:00 KST). Listed proxies (ICE EUA futures, KRBN, KEUA and friends) come from public chart feeds and are always labeled as proxies, never mixed in with official settlement prices.
+- The summary of the last four weeks is a fixed rule applied to past prices. It is not a signal.
+- The app lists 17 combinations of conditions and gives a size for the price move of each. **All 17
+  sizes are assumptions.** We tested the 14 combinations that have enough past events. For none of
+  them do the statistics show a larger move than in randomly chosen months. That does not prove that
+  there is no effect.
+- The importance and direction of each driver are judgements based on the linked sources.
 
-Two free public feeds extend the macro layer: ECB SDW (EUR/USD, no key needed) and FRED (USD/KRW, USD/CNY — needs a free API key). Institutional adapters for Refinitiv, Bloomberg, ICE, and EEX exist but stay in a `not-configured` state until you add credentials. They never invent prices.
-
-## The model, honestly
-
-The posture comes from a driver matrix (about 50 weighted drivers across the three markets — 16 to 18 each, sourced from policy documents and academic literature) plus 21 multi-driver catalyst scenarios. A live detector watches for freshness gaps, price jumps, volume spikes, FX moves, and proxy divergence, and flags a scenario as active when enough of its components fire together.
-
-Scenario multipliers are calibrated against a log of 36 citable historical events (2018–2026) via event study. Each multiplier carries a provenance label so you know how much to trust it:
-
-| Label        | Meaning                                         |
-| ------------ | ----------------------------------------------- |
-| `heuristic`  | placeholder constant, not yet backed by events  |
-| `backtest`   | walk-forward evaluated against 2+ logged events |
-| `calibrated` | backtested and signed off by a model owner      |
-
-Right now 15 of the 21 scenarios reach `backtest`, none are at `calibrated`. CI fails if the calibration review goes more than 90 days stale, so the numbers can't quietly rot.
-
-None of this is a price forecast. It's a structured way to keep score of the evidence.
-
-## Building from source
-
-Node 24+ and Windows 10/11 are the primary targets (macOS and Linux builds exist but are advisory).
-
-```powershell
-nvm use
-npm install
-npm run dev          # Vite + Electron
-```
-
-Package your own binaries:
-
-```powershell
-npm run package:portable     # portable .exe
-npm run package:nsis         # installer, auto-update wired
-```
+[How C-Quant reads the market](docs/MODEL_CARD.md) has the rules, the results and their limits.
 
 ## Development
 
+You need Node.js 24 or later.
+
 ```bash
-npm run type-check
-npm run lint
-npm run test:all             # vitest + node:test
-npm run build
-npm run calibration:check    # 90-day calibration freshness gate
-npm run encoding:check       # guards Korean copy against mojibake
-npm run e2e                  # Playwright smoke
+npm install
+npm run dev      # Vite and Electron
+npm test         # unit tests
+npm run build    # type check and production build
+npm run e2e      # end-to-end tests, after a build
 ```
 
-Electron 41, React 19, TypeScript, Vite 8, Vitest 4. Three processes (main / preload / renderer) with a single IPC perimeter; everything persists under the Electron `userData` directory. The module map lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [CONTRIBUTING.md](.github/CONTRIBUTING.md) covers the workflow.
+Electron, React, TypeScript and Vite. The main process loads all data; the window has no network
+access. [ARCHITECTURE.md](docs/ARCHITECTURE.md) shows how the parts fit together,
+[CONTRIBUTING.md](.github/CONTRIBUTING.md) explains the checks, and [CHANGELOG.md](CHANGELOG.md)
+lists the changes. Please report security problems as described in
+[SECURITY.md](.github/SECURITY.md).
 
-## What it deliberately won't do
+## Licence
 
-No order routing, no custody, no settlement — use a licensed broker and registry. No individualized buy/sell calls. No fabricated data: unconfigured feeds say so, unverified sources are labeled `official web flow` rather than "API", and citations are never guessed. The full boundary and per-jurisdiction notes are in [docs/COMPLIANCE.md](docs/COMPLIANCE.md) ([EU](docs/COMPLIANCE-EU.md) · [KR](docs/COMPLIANCE-KR.md) · [CN](docs/COMPLIANCE-CN.md)), and the model's limits are documented in [docs/MODEL_CARD.md](docs/MODEL_CARD.md).
-
-## More docs
-
-[docs/USAGE.md](docs/USAGE.md) walks through each screen. [CHANGELOG.md](CHANGELOG.md) has the release history, [SECURITY.md](.github/SECURITY.md) the threat model.
-
-## License
-
-[MIT](LICENSE). Third-party dependencies keep their own licenses.
+[MIT](LICENSE) for the code and texts of this project. Data and third-party packages keep their own
+terms; see [NOTICE](NOTICE).
