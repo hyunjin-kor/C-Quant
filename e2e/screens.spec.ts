@@ -95,7 +95,13 @@ const SCREENS = {
 test("every screen has content for every market in both languages", async ({ start }) => {
   const { page, problems } = await start();
   for (const [locale, screens] of Object.entries(SCREENS)) {
-    await page.locator(`.rail-foot [lang="${locale}"]`).click();
+    // The switch below the menu is hidden in small windows, the settings are always there.
+    await page.getByRole("button", { name: /^(Settings|설정)$/ }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: locale === "ko" ? "한국어" : "English" })
+      .click();
+    await page.keyboard.press("Escape");
     for (const marketId of ["eu-ets", "k-ets", "cn-ets"]) {
       await page.locator('[data-surface="overview"]').click();
       const market = page.locator(`[data-market="${marketId}"]`);
