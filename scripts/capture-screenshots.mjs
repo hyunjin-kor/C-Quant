@@ -1,5 +1,6 @@
 /**
- * Takes the pictures for the documentation. Run "npm run build" first.
+ * Takes the pictures for the README and frames them with readme-art.html.
+ * Run "npm run build" first.
  *
  * They show the made-up prices of the tests, because the exchanges do not let others
  * publish their prices.
@@ -18,13 +19,44 @@ import { syntheticPayload } from "../e2e/syntheticPayload.ts";
 const root = path.join(import.meta.dirname, "..");
 const folder = path.resolve(process.argv[2] ?? path.join(root, "docs", "images"));
 
-const VIEWS = [
-  { surface: "overview", theme: "light" },
-  { surface: "overview", theme: "dark" },
-  { surface: "prices", theme: "light" },
-  { surface: "drivers", theme: "light" },
-  { surface: "sources", theme: "light" }
-].flatMap((view) => ["en", "ko"].map((locale) => ({ ...view, locale })));
+const PICTURES = [
+  { locale: "en", theme: "light" },
+  { locale: "en", theme: "dark" },
+  { locale: "ko", theme: "light" },
+  { locale: "ko", theme: "dark" }
+];
+
+const TEXTS = {
+  en: {
+    tagline: "Official carbon prices of the EU, Korea and China",
+    prices: [
+      "Official prices",
+      "Charts of all three markets, next to listed products such as CO2.L and KRBN"
+    ],
+    drivers: ["Drivers with their sources", "What moves the price, and the evidence behind it"],
+    dates: ["Deadlines", "When allowances have to be surrendered"],
+    alerts: ["Alerts", "When a price moves, or stops coming"],
+    conditions: ["Conditions to watch", "Checked against the latest data. Not a forecast."],
+    routes: [
+      ["European Energy Exchange", "Auction price, official file"],
+      ["Korea Exchange", "Closing price, public web page"],
+      ["Shanghai Environment and Energy Exchange", "Closing price, public web page"]
+    ]
+  },
+  ko: {
+    tagline: "EU, 한국, 중국 배출권의 공식 가격",
+    prices: ["공식 가격", "세 시장의 차트를 보고 CO2.L, KRBN 같은 상장 상품과 비교합니다"],
+    drivers: ["출처가 붙은 가격 요인", "무엇이 가격을 움직이는지, 근거는 무엇인지"],
+    dates: ["제출 기한", "시장별로 배출권을 내야 하는 날"],
+    alerts: ["알림", "가격이 움직이거나 새 가격이 끊겼을 때"],
+    conditions: ["함께 볼 조건", "지금 자료로 확인한 결과이며 전망이 아닙니다"],
+    routes: [
+      ["유럽에너지거래소(EEX)", "공식 파일의 경매 낙찰가"],
+      ["한국거래소(KRX)", "공식 웹페이지의 종가"],
+      ["상하이환경에너지거래소", "공식 웹페이지의 종합 종가"]
+    ]
+  }
+};
 
 // A moment when all sources have a price of the same day, whenever the pictures are taken.
 // Around the turn of the year, for example, there are no EU auctions.
@@ -60,18 +92,37 @@ try {
   await page.clock.setFixedTime(NOW);
   // The page may have asked for real prices before the lines above.
   await page.reload();
-  await page.setViewportSize({ width: 1440, height: 900 });
   // Neither the real mouse pointer nor a simulated one may leave a trace in the pictures.
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].setIgnoreMouseEvents(true)
   );
   const press = (button) => page.locator(button).dispatchEvent("click");
 
-  mkdirSync(folder, { recursive: true });
-  await page.locator('.updated [aria-busy="false"]').waitFor();
-  for (const { surface, theme, locale } of VIEWS) {
-    await page.emulateMedia({ colorScheme: theme });
-    await press(`button[lang="${locale}"]`);
+  // Two pixels per unit, so that the pictures are sharp on every screen. The screenshots of
+  // Playwright always have one in Electron, so these come from the browser itself.
+  const open = async (target) => {
+    const session = await target.context().newCDPSession(target);
+    return {
+      resize: async (width, height) => {
+        await target.setViewportSize({ width, height });
+        const metrics = { width, height, deviceScaleFactor: 2, mobile: false };
+        await session.send("Emulation.setDeviceMetricsOverride", metrics);
+      },
+      picture: async (element) => {
+        const clip = { ...(await element.boundingBox()), scale: 1 };
+        const { data } = await session.send("Page.captureScreenshot", { format: "png", clip });
+        return data;
+      },
+      clear: () =>
+        session.send("Emulation.setDefaultBackgroundColorOverride", {
+          color: { r: 0, g: 0, b: 0, a: 0 }
+        })
+    };
+  };
+  const { resize, picture } = await open(page);
+  const show = async (surface, width) => {
+    // Tall enough that no part has to be scrolled into view
+    await resize(width, 3800);
     await press(`[data-surface="${surface}"]`);
     await page.locator(".chart-placeholder").first().waitFor({ state: "detached" });
     // The charts are drawn again when the fonts have arrived.
@@ -79,10 +130,105 @@ try {
       await document.fonts.ready;
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
-    const file = path.join(folder, `${surface}-${theme}-${locale}.png`);
-    await page.screenshot({ path: file, scale: "css", animations: "disabled" });
+  };
+
+  // A window of its own, because the one of the app loads nothing but the app.
+  const [art] = await Promise.all([
+    app.waitForEvent("window"),
+    app.evaluate(
+      ({ BrowserWindow }, file) => {
+        const options = { show: false, webPreferences: { partition: "readme-art" } };
+        void new BrowserWindow(options).loadFile(file);
+      },
+      path.join(import.meta.dirname, "readme-art.html")
+    )
+  ]);
+  await art.waitForLoadState();
+  const canvas = await open(art);
+  await canvas.resize(960, 540);
+  // Leaves the corners outside the rounded frame transparent
+  await canvas.clear();
+  const frame = async (name, kind, { theme, locale }, html) => {
+    await art.evaluate(
+      async ([className, look, lang, content]) => {
+        document.documentElement.dataset.theme = look;
+        document.documentElement.lang = lang;
+        const main = document.querySelector("main");
+        main.className = className;
+        main.innerHTML = content;
+        await Promise.all([...document.images].map((image) => image.decode()));
+        await document.fonts.ready;
+      },
+      [kind, theme, locale, html]
+    );
+    const data = await canvas.picture(art.locator("main"));
+    writeFileSync(path.join(folder, `${name}-${theme}-${locale}.png`), data, "base64");
+  };
+  const shot = async (element, className = "") =>
+    `<div class="shot ${className}"><img src="data:image/png;base64,${await picture(element)}"></div>`;
+
+  mkdirSync(folder, { recursive: true });
+  await page.locator('.updated [aria-busy="false"]').waitFor();
+
+  await show("overview", 1440);
+  await press(".tools button >> nth=1");
+  const drawer = page.getByRole("dialog");
+  const [market, condition] = [drawer.locator("select").nth(0), drawer.locator("select").nth(1)];
+  const add = drawer.getByRole("button", { name: "Add" });
+  await condition.selectOption("price-move");
+  await add.click();
+  await market.selectOption("eu-ets");
+  await add.click();
+  await condition.selectOption("freshness");
+  await add.click();
+  await page.keyboard.press("Escape");
+
+  for (const look of PICTURES) {
+    const texts = TEXTS[look.locale];
+    const tile = async (name, className, content) => {
+      const [title, text] = texts[name];
+      await frame(name, `tile ${className}`, look, `<h2>${title}</h2><p>${text}</p>${content}`);
+    };
+    await page.emulateMedia({ colorScheme: look.theme, reducedMotion: "reduce" });
+    await press(`button[lang="${look.locale}"]`);
+
+    await show("overview", 860);
+    await frame(
+      "banner",
+      "banner",
+      look,
+      `<div><img class="icon" src="../assets/app-icon.png"><h1>C-Quant</h1><p>${texts.tagline}</p></div>` +
+        (await shot(page.locator("body")))
+    );
+
+    await show("overview", 1440);
+    const cards = await page.locator(".market-card").all();
+    // Without the frame of the chosen market, the K-ETS
+    await cards[1].evaluate((element) => delete element.dataset.selected);
+    const rows = [];
+    for (const [index, [publisher, access]] of texts.routes.entries()) {
+      const card = await shot(cards[index]);
+      rows.push(`<div><h2>${publisher}</h2><p>${access}</p></div><i></i>${card}`);
+    }
+    await cards[1].evaluate((element) => (element.dataset.selected = ""));
+    await frame("flow", "flow", look, rows.join(""));
+
+    await show("overview", 540);
+    await tile("dates", "half", await shot(page.locator(".panel").nth(2)));
+    await press(".tools button >> nth=1");
+    await tile("alerts", "half warm", await shot(drawer.locator("ul.rows"), "open"));
+    await page.keyboard.press("Escape");
+
+    await show("prices", 1100);
+    await tile("prices", "", await shot(page.locator(".panel").nth(1)));
+
+    await show("drivers", 540);
+    const reserve = page.locator(".driver-family .entry").nth(1);
+    await reserve.locator("summary").dispatchEvent("click");
+    await tile("drivers", "half", await shot(reserve, "open"));
+    await tile("conditions", "half warm", await shot(page.locator(".panel").nth(1)));
   }
-  console.log(`Saved ${VIEWS.length} pictures in ${folder}.`);
+  console.log(`Saved the pictures in ${folder}.`);
 } finally {
   await app.close();
   rmSync(profile, { recursive: true, maxRetries: 10, retryDelay: 100 });

@@ -1,11 +1,8 @@
-<p align="center">
-  <img src="assets/app-icon.png" alt="" width="112" height="112"/>
-</p>
-
-<h1 align="center">C-Quant</h1>
-
-<p align="center">
-  The official prices of three carbon markets on your desktop: EU ETS, K-ETS and China's national ETS.
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark-en.png"/>
+    <img src="docs/images/banner-light-en.png" alt="C-Quant: official carbon prices of the EU, Korea and China. The overview screen shows the price of each market, the last four weeks and the conditions met now." width="100%"/>
+  </picture>
 </p>
 
 <p align="center">
@@ -14,14 +11,13 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"/></a>
 </p>
 
-<p align="center"><b>English</b> · <a href="README.ko.md">한국어</a></p>
-
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark-en.png"/>
-    <img src="docs/images/overview-light-en.png" alt="Overview screen with the official price of each market, the last four weeks and the conditions met now" width="100%"/>
-  </picture>
-  <br/><sub>The prices in the pictures are made up.</sub>
+  <a href="https://github.com/hyunjin-kor/C-Quant/releases/latest">Download</a> ·
+  <a href="docs/USAGE.md">User guide</a> ·
+  <a href="docs/MODEL_CARD.md">How it reads the market</a> ·
+  <a href="CHANGELOG.md">Changes</a> ·
+  <b>English</b> ·
+  <a href="README.ko.md">한국어</a>
 </p>
 
 C-Quant reads the prices that the exchanges publish and shows them with their source and date. Next to
@@ -37,25 +33,32 @@ from. The whole app is available in English and Korean.
   price move around them.
 - **Sources:** the publisher, access method, connection and date of everything the app reads.
 
-<table>
-  <tr>
-    <td width="33%" valign="top">
-      <a href="docs/images/prices-light-en.png"><img src="docs/images/prices-light-en.png" alt="Prices screen with a table of the three markets and a chart of the K-ETS price"/></a>
-      <br/><sub><b>Prices</b>: the three markets side by side, then the chart of one</sub>
-    </td>
-    <td width="33%" valign="top">
-      <a href="docs/images/drivers-light-en.png"><img src="docs/images/drivers-light-en.png" alt="Drivers screen with the price drivers of the K-ETS, their importance and direction"/></a>
-      <br/><sub><b>Drivers</b>: what moves the price, and in which direction</sub>
-    </td>
-    <td width="33%" valign="top">
-      <a href="docs/images/sources-light-en.png"><img src="docs/images/sources-light-en.png" alt="Sources screen with the publisher, connection and date of each source"/></a>
-      <br/><sub><b>Sources</b>: where every number comes from</sub>
-    </td>
-  </tr>
-</table>
-
 It also notifies you when a price moves by a percentage that you choose, or when there has been no
 new price for some days.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/prices-dark-en.png"/>
+    <img src="docs/images/prices-light-en.png" alt="Official prices: chart of the K-ETS price with the daily volume" width="98.5%"/>
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/drivers-dark-en.png"/>
+    <img src="docs/images/drivers-light-en.png" alt="Drivers with their sources: the entry on the Korean market stability reserve, with an explanation and links to its sources" width="49%"/>
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/alerts-dark-en.png"/>
+    <img src="docs/images/alerts-light-en.png" alt="Alerts: three rules for price moves and missing prices" width="49%"/>
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/conditions-dark-en.png"/>
+    <img src="docs/images/conditions-light-en.png" alt="Conditions to watch: combinations of conditions and how many of them are met" width="49%"/>
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dates-dark-en.png"/>
+    <img src="docs/images/dates-light-en.png" alt="Deadlines: the next surrender date of each market" width="49%"/>
+  </picture>
+  <br/><sub>The prices in the pictures are made up.</sub>
+</p>
 
 > [!NOTE]
 > C-Quant is for information only. It takes no orders, makes no price forecasts and gives no
@@ -88,6 +91,13 @@ On Linux, make the AppImage executable first. On Ubuntu 22.04 and later it also 
 [Using C-Quant](docs/USAGE.md) explains the screens, alerts, shortcuts and files.
 
 ## Data
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/flow-dark-en.png"/>
+    <img src="docs/images/flow-light-en.png" alt="The EU ETS price comes from the European Energy Exchange, the K-ETS price from the Korea Exchange and the China ETS price from the Shanghai Environment and Energy Exchange." width="100%"/>
+  </picture>
+</p>
 
 | Market | Official price                                    | Source                                                                                                              |
 | ------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
