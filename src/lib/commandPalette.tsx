@@ -3,270 +3,227 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
-  useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode
 } from "react";
+import { Dialog } from "../components/Drawer";
+import { errorText } from "./desktopBridge";
+import { useLanguage } from "./language";
+import { useToast } from "./toast";
+import { useWorkspace } from "./workspace";
 
 export type Command = {
   id: string;
   title: string;
-  group?: string;
+  group: string;
+  /** Other words to find it by, such as its title in the other language. */
   keywords?: string;
-  shortcut?: string;
   run: () => void | Promise<void>;
 };
 
-type CommandPaletteContextValue = {
-  isOpen: boolean;
+type Palette = {
   open: () => void;
-  close: () => void;
-  register: (commands: ReadonlyArray<Command>) => () => void;
+  /** Commands of every mounted component that offers some. */
+  registry: Map<string, Command[]>;
 };
 
-const CommandPaletteContext = createContext<CommandPaletteContextValue | null>(null);
+const PaletteContext = createContext<Palette | null>(null);
 
-function isMacLike() {
-  if (typeof navigator === "undefined") return false;
-  return /Mac|iPhone|iPad/i.test(navigator.platform || "");
-}
+const IS_MAC = navigator.platform.startsWith("Mac");
 
-function isPaletteHotkey(event: KeyboardEvent) {
-  if (event.key.toLowerCase() !== "k") return false;
-  return event.metaKey || event.ctrlKey;
-}
+export const shortcutText = (key: string) => (IS_MAC ? `⌘${key}` : `Ctrl+${key}`);
+
+export const isShortcut = (event: KeyboardEvent, key: string) =>
+  (IS_MAC ? event.metaKey : event.ctrlKey) &&
+  !event.altKey &&
+  !event.shiftKey &&
+  event.key.toLowerCase() === key.toLowerCase();
 
 export function CommandPaletteProvider({ children }: { children: ReactNode }) {
+  const { setPanel } = useWorkspace();
   const [isOpen, setOpen] = useState(false);
-  const [commands, setCommands] = useState<ReadonlyArray<Command>>([]);
-  const counterRef = useRef(0);
+  const [registry] = useState(() => new Map<string, Command[]>());
 
-  const open = useCallback(() => setOpen(true), []);
-  const close = useCallback(() => setOpen(false), []);
-
-  const register = useCallback((toAdd: ReadonlyArray<Command>) => {
-    const ids = toAdd.map((c) => c.id);
-    counterRef.current += 1;
-    setCommands((current) => {
-      const merged = [...current.filter((c) => !ids.includes(c.id)), ...toAdd];
-      return merged;
-    });
-    return () => {
-      setCommands((current) => current.filter((c) => !ids.includes(c.id)));
-    };
-  }, []);
+  const open = useCallback(() => {
+    // Commands change what lies below a drawer, so the drawer makes way.
+    setPanel(null);
+    setOpen(true);
+  }, [setPanel]);
 
   useEffect(() => {
-    function handleKey(event: KeyboardEvent) {
-      if (isPaletteHotkey(event)) {
-        event.preventDefault();
-        setOpen((prev) => !prev);
-        return;
-      }
-      if (event.key === "Escape" && isOpen) {
-        event.preventDefault();
-        setOpen(false);
-      }
-    }
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [isOpen]);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isShortcut(event, "K")) return;
+      event.preventDefault();
+      if (isOpen) setOpen(false);
+      else open();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, open]);
 
-  const value = useMemo<CommandPaletteContextValue>(
-    () => ({ isOpen, open, close, register }),
-    [isOpen, open, close, register]
-  );
-
+  const value = useMemo(() => ({ open, registry }), [open, registry]);
   return (
-    <CommandPaletteContext.Provider value={value}>
+    <PaletteContext.Provider value={value}>
       {children}
-      {isOpen ? <CommandPaletteOverlay commands={commands} onClose={close} /> : null}
-    </CommandPaletteContext.Provider>
+      {isOpen ? (
+        <CommandPalette commands={[...registry.values()].flat()} onClose={() => setOpen(false)} />
+      ) : null}
+    </PaletteContext.Provider>
   );
 }
 
-export function useCommandPalette() {
-  const ctx = useContext(CommandPaletteContext);
-  if (!ctx) {
-    throw new Error("useCommandPalette must be used inside <CommandPaletteProvider>.");
-  }
-  return ctx;
+function usePalette(): Palette {
+  const value = useContext(PaletteContext);
+  if (!value) throw new Error("The command palette needs a CommandPaletteProvider above it.");
+  return value;
 }
+
+export const useCommandPalette = (): Pick<Palette, "open"> => usePalette();
+
+/** Offers commands while the calling component is mounted. */
+export function useRegisterCommands(commands: Command[]) {
+  const { registry } = usePalette();
+  const id = useId();
+  useEffect(() => {
+    registry.set(id, commands);
+  });
+  useEffect(
+    () => () => {
+      registry.delete(id);
+    },
+    [registry, id]
+  );
+}
+
+export type CommandGroup = { name: string; commands: Command[] };
+
+/** Hangul syllables are split into their letters, so that a half-typed one matches already. */
+const letters = (text: string) => text.toLowerCase().normalize("NFKD");
 
 /**
- * Convenience hook for registering a static set of commands tied to the
- * lifetime of the calling component.
+ * Commands that contain every word of the query, the closest titles first. The groups keep
+ * their order, so that each stays where the eye expects it.
  */
-export function useRegisterCommands(commands: ReadonlyArray<Command>) {
-  const { register } = useCommandPalette();
-  useEffect(() => register(commands), [register, commands]);
-}
-
-function fuzzyScore(haystack: string, needle: string): number {
-  if (!needle) return 1;
-  const normalizedHay = haystack.toLowerCase();
-  const normalizedNeedle = needle.toLowerCase();
-  if (normalizedHay.includes(normalizedNeedle)) {
-    // exact substring beats subsequence
-    return 0.7 + Math.min(0.3, normalizedNeedle.length / normalizedHay.length);
-  }
-  let hayIdx = 0;
-  let matches = 0;
-  for (const char of normalizedNeedle) {
-    const found = normalizedHay.indexOf(char, hayIdx);
-    if (found === -1) return 0;
-    matches += 1;
-    hayIdx = found + 1;
-  }
-  return matches / Math.max(normalizedHay.length, 1);
-}
-
-function CommandPaletteOverlay({
-  commands,
-  onClose
-}: {
-  commands: ReadonlyArray<Command>;
-  onClose: () => void;
-}) {
-  const [query, setQuery] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const listRef = useRef<HTMLUListElement | null>(null);
-  const macLike = isMacLike();
-
-  const ranked = useMemo(() => {
-    const filtered = commands
-      .map((command) => ({
-        command,
-        score: Math.max(
-          fuzzyScore(command.title, query),
-          fuzzyScore(command.group ?? "", query) * 0.5,
-          fuzzyScore(command.keywords ?? "", query) * 0.6
-        )
+export function findCommands(commands: Command[], query: string): CommandGroup[] {
+  const search = (text: string) => {
+    const words = text.split(/\s+/).filter(Boolean);
+    const rank = ({ title, keywords = "" }: Command) => {
+      const name = letters(title);
+      if (name.startsWith(words.join(" "))) return 3;
+      if (words.every((word) => name.includes(word))) return 2;
+      const all = `${name} ${letters(keywords)}`;
+      return words.every((word) => all.includes(word)) ? 1 : 0;
+    };
+    return [...new Set(commands.map((command) => command.group))]
+      .map((name) => ({
+        name,
+        commands: commands
+          .filter((command) => command.group === name && rank(command) > 0)
+          .sort((a, b) => rank(b) - rank(a))
       }))
-      .filter((entry) => entry.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .map((entry) => entry.command);
-    return filtered;
-  }, [commands, query]);
+      .filter((group) => group.commands.length > 0);
+  };
 
-  const grouped = useMemo(() => {
-    const map = new Map<string, Command[]>();
-    for (const command of ranked) {
-      const group = command.group ?? "Actions";
-      if (!map.has(group)) map.set(group, []);
-      map.get(group)!.push(command);
-    }
-    return Array.from(map.entries());
-  }, [ranked]);
+  const typed = letters(query);
+  const found = search(typed);
+  // On the way to "테마" the input holds "템": its last letter belongs to the next syllable.
+  return found.length === 0 && /[\u1100-\u11ff]$/.test(typed) ? search(typed.slice(0, -1)) : found;
+}
+
+function CommandPalette({ commands, onClose }: { commands: Command[]; onClose: () => void }) {
+  const { t } = useLanguage();
+  const { push } = useToast();
+  const id = useId();
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const groups = findCommands(commands, query);
+  const visible = groups.flatMap((group) => group.commands);
+  const activeId = visible[active] && `${id}-${active}`;
 
   useEffect(() => {
-    setActiveIndex(0);
-  }, [query]);
+    if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
+  }, [activeId]);
 
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
-
-  const runActive = useCallback(async () => {
-    const command = ranked[activeIndex];
-    if (!command) return;
+  const run = async (command: Command) => {
     onClose();
-    await command.run();
-  }, [ranked, activeIndex, onClose]);
+    try {
+      await command.run();
+    } catch (error) {
+      push({
+        tone: "error",
+        title: t("명령을 실행하지 못했습니다", "The command failed"),
+        description: `${command.title}: ${errorText(error)}`
+      });
+    }
+  };
 
-  const onKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (event.key === "ArrowDown") {
-        event.preventDefault();
-        setActiveIndex((i) => Math.min(ranked.length - 1, i + 1));
-      } else if (event.key === "ArrowUp") {
-        event.preventDefault();
-        setActiveIndex((i) => Math.max(0, i - 1));
-      } else if (event.key === "Enter") {
-        event.preventDefault();
-        void runActive();
-      }
-    },
-    [ranked.length, runActive]
-  );
+  const onKeyDown = (event: ReactKeyboardEvent) => {
+    // The key that ends a Hangul syllable is reported twice, first while composing.
+    if (event.nativeEvent.isComposing || visible.length === 0) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      setActive((active + step + visible.length) % visible.length);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      void run(visible[active]);
+    }
+  };
 
+  const label = t("기능, 화면, 시장 검색", "Search commands, screens and markets");
   return (
-    <div
-      className="cmdk-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Command palette"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-      onKeyDown={onKeyDown}
-    >
-      <div className="cmdk-panel">
-        <div className="cmdk-search">
-          <span className="cmdk-icon" aria-hidden="true">
-            ⌕
-          </span>
-          <input
-            ref={inputRef}
-            type="text"
-            placeholder="Type a command…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            aria-label="Command search"
-          />
-          <span className="cmdk-shortcut" aria-hidden="true">
-            <kbd>esc</kbd>
-          </span>
-        </div>
-        {ranked.length === 0 ? (
-          <div className="cmdk-empty">No commands match "{query}"</div>
-        ) : (
-          <ul className="cmdk-list" ref={listRef}>
-            {grouped.map(([group, items]) => (
-              <li key={group} aria-label={group}>
-                <div className="cmdk-group">{group}</div>
-                <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-                  {items.map((command) => {
-                    const overallIndex = ranked.indexOf(command);
-                    return (
-                      <li key={command.id}>
-                        <button
-                          type="button"
-                          className="cmdk-item"
-                          data-active={overallIndex === activeIndex}
-                          onMouseEnter={() => setActiveIndex(overallIndex)}
-                          onClick={async () => {
-                            onClose();
-                            await command.run();
-                          }}
-                        >
-                          <span>{command.title}</span>
-                          {command.shortcut ? (
-                            <span className="cmdk-item-meta">{command.shortcut}</span>
-                          ) : null}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="cmdk-footer">
-          <span className="cmdk-shortcut">
-            <kbd>↑</kbd>
-            <kbd>↓</kbd> to navigate
-          </span>
-          <span className="cmdk-shortcut">
-            <kbd>↵</kbd> to run · <kbd>{macLike ? "⌘" : "Ctrl"}</kbd> <kbd>K</kbd> to toggle
-          </span>
-        </div>
+    <Dialog className="palette" aria-label={t("기능 검색", "Command search")} onClose={onClose}>
+      <input
+        type="text"
+        role="combobox"
+        aria-expanded="true"
+        aria-autocomplete="list"
+        aria-controls={id}
+        aria-activedescendant={activeId}
+        aria-label={label}
+        placeholder={label}
+        spellCheck={false}
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setActive(0);
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {/* The focus stays in the input while the mouse is used. */}
+      <div
+        id={id}
+        role="listbox"
+        aria-label={label}
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        {groups.map((group) => (
+          <div key={group.name} role="group" aria-label={group.name}>
+            <p aria-hidden="true">{group.name}</p>
+            {group.commands.map((command) => {
+              const index = visible.indexOf(command);
+              return (
+                <div
+                  key={command.id}
+                  id={`${id}-${index}`}
+                  role="option"
+                  aria-selected={index === active}
+                  onPointerMove={() => setActive(index)}
+                  onClick={() => void run(command)}
+                >
+                  {command.title}
+                </div>
+              );
+            })}
+          </div>
+        ))}
       </div>
-    </div>
+      <p role="status">
+        {visible.length === 0 ? t("검색 결과가 없습니다.", "Nothing found.") : null}
+      </p>
+    </Dialog>
   );
 }

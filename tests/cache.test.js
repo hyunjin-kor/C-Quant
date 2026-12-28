@@ -1,66 +1,50 @@
-import { describe, it, expect, vi } from "vitest";
-import { createTtlCache } from "../electron/cache.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { withCache } from "../electron/cache.js";
 
-describe("createTtlCache", () => {
-  it("returns the cached value within ttl", async () => {
-    const cache = createTtlCache();
-    const loader = vi.fn(async () => "fresh");
-    const first = await cache.withCache("k", 1000, loader);
-    const second = await cache.withCache("k", 1000, loader);
-    expect(first).toBe("fresh");
-    expect(second).toBe("fresh");
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("withCache", () => {
+  it("loads a value again only when its lifetime is over", async () => {
+    vi.useFakeTimers();
+    const loader = vi.fn(async () => `load ${loader.mock.calls.length}`);
+    expect(await withCache("lifetime", 1000, loader)).toBe("load 1");
+    vi.advanceTimersByTime(999);
+    expect(await withCache("lifetime", 1000, loader)).toBe("load 1");
+    vi.advanceTimersByTime(1);
+    expect(await withCache("lifetime", 1000, loader)).toBe("load 2");
+  });
+
+  it("counts the lifetime from the end of a load", async () => {
+    vi.useFakeTimers();
+    const loader = vi.fn(() => new Promise((resolve) => setTimeout(resolve, 5000, "slow")));
+    const first = withCache("slow", 1000, loader);
+    await vi.advanceTimersByTimeAsync(5500);
+    expect(await first).toBe("slow");
+    await withCache("slow", 1000, loader);
     expect(loader).toHaveBeenCalledTimes(1);
   });
 
-  it("re-fetches after ttl expires", async () => {
-    vi.useFakeTimers();
-    try {
-      const cache = createTtlCache();
-      let i = 0;
-      const loader = async () => `v-${++i}`;
-      const a = await cache.withCache("k", 100, loader);
-      vi.advanceTimersByTime(150);
-      const b = await cache.withCache("k", 100, loader);
-      expect(a).toBe("v-1");
-      expect(b).toBe("v-2");
-    } finally {
-      vi.useRealTimers();
-    }
+  it("keeps the values of different keys apart", async () => {
+    expect(await withCache("one", 1000, async () => 1)).toBe(1);
+    expect(await withCache("two", 1000, async () => 2)).toBe(2);
+    expect(await withCache("one", 1000, async () => 3)).toBe(1);
   });
 
-  it("evicts the oldest entry when full", async () => {
-    const cache = createTtlCache({ maxEntries: 3 });
-    await cache.withCache("a", 60_000, async () => 1);
-    await cache.withCache("b", 60_000, async () => 2);
-    await cache.withCache("c", 60_000, async () => 3);
-    await cache.withCache("d", 60_000, async () => 4);
-    expect(cache.size()).toBe(3);
-    expect(cache.get("a")).toBeUndefined();
-    expect(cache.get("d")).toBeDefined();
+  it("lets parallel calls share one load", async () => {
+    const loader = vi.fn(async () => "value");
+    const calls = [1, 2, 3].map(() => withCache("parallel", 1000, loader));
+    expect(await Promise.all(calls)).toEqual(["value", "value", "value"]);
+    expect(loader).toHaveBeenCalledTimes(1);
   });
 
-  it("prunes expired before evicting", async () => {
-    vi.useFakeTimers();
-    try {
-      const cache = createTtlCache({ maxEntries: 2 });
-      await cache.withCache("short", 50, async () => "old");
-      await cache.withCache("long", 60_000, async () => "fresh");
-      vi.advanceTimersByTime(100);
-      await cache.withCache("new", 60_000, async () => "new");
-      expect(cache.get("short")).toBeUndefined();
-      expect(cache.get("long")).toBeDefined();
-      expect(cache.get("new")).toBeDefined();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("does not cache loader errors", async () => {
-    const cache = createTtlCache();
+  it("does not keep a failed load", async () => {
     const loader = vi.fn(async () => {
-      throw new Error("boom");
+      if (loader.mock.calls.length === 1) throw new Error("boom");
+      return "value";
     });
-    await expect(cache.withCache("k", 1000, loader)).rejects.toThrow("boom");
-    expect(cache.size()).toBe(0);
+    await expect(withCache("failure", 1000, loader)).rejects.toThrow("boom");
+    expect(await withCache("failure", 1000, loader)).toBe("value");
   });
 });

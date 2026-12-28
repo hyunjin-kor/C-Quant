@@ -1,75 +1,84 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
-import { createSettingsStore, DEFAULTS, normalize } from "../electron/appSettings.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { createAppSettings } from "../electron/appSettings.js";
 
-let tempDir;
+const DEFAULTS = {
+  theme: "light",
+  locale: "",
+  reducedMotion: false,
+  firstRunCompletedAt: "",
+  runInTray: true,
+  notificationsEnabled: true,
+  trayHintShownAt: ""
+};
+
+let folder;
 let filePath;
 
-beforeEach(() => {
-  tempDir = mkdtempSync(join(tmpdir(), "cquant-settings-"));
-  filePath = join(tempDir, "settings.json");
+beforeEach(async () => {
+  folder = await fs.mkdtemp(path.join(os.tmpdir(), "c-quant-"));
+  filePath = path.join(folder, "settings.json");
 });
 
-afterEach(() => {
-  rmSync(tempDir, { recursive: true, force: true });
-});
+afterEach(() => fs.rm(folder, { recursive: true }));
 
-describe("normalize", () => {
-  it("rejects unknown theme values", () => {
-    expect(normalize({ theme: "neon" }).theme).toBe(DEFAULTS.theme);
+const open = () => createAppSettings({ filePath });
+
+describe("createAppSettings", () => {
+  it("uses the defaults until the file has been read", async () => {
+    await fs.writeFile(filePath, JSON.stringify({ theme: "dark" }));
+    const settings = open();
+    expect(settings.current).toEqual(DEFAULTS);
+    await settings.load();
+    expect(settings.current).toEqual({ ...DEFAULTS, theme: "dark" });
   });
 
-  it("rejects unknown locales", () => {
-    expect(normalize({ locale: "fr" }).locale).toBe(DEFAULTS.locale);
+  it("reads the file of version 1.10 without the settings that are gone", async () => {
+    const kept = {
+      theme: "system",
+      locale: "en",
+      reducedMotion: true,
+      firstRunCompletedAt: "2026-07-21T01:49:25.000Z",
+      runInTray: false,
+      notificationsEnabled: false
+    };
+    const gone = { surface: "command", market: "k-ets", analyticsEnabled: true };
+    await fs.writeFile(filePath, JSON.stringify({ ...kept, ...gone }));
+    expect(await open().load()).toEqual({ ...kept, trayHintShownAt: "" });
   });
 
-  it("forces booleans for reducedMotion", () => {
-    expect(normalize({ reducedMotion: "yes" }).reducedMotion).toBe(false);
-    expect(normalize({ reducedMotion: true }).reducedMotion).toBe(true);
+  it("replaces wrong values in the file by the defaults", async () => {
+    const wrong = { theme: "neon", locale: "fr", reducedMotion: "yes", runInTray: 0 };
+    await fs.writeFile(filePath, JSON.stringify({ ...wrong, notificationsEnabled: false }));
+    expect(await open().load()).toEqual({ ...DEFAULTS, notificationsEnabled: false });
   });
 
-  it("clamps surface and market strings", () => {
-    const long = "a".repeat(100);
-    const out = normalize({ surface: long, market: long });
-    expect(out.surface.length).toBe(32);
-    expect(out.market.length).toBe(32);
-  });
-});
-
-describe("createSettingsStore", () => {
-  it("returns defaults when no file exists", async () => {
-    const store = createSettingsStore({ filePath });
-    const settings = await store.load();
-    expect(settings.theme).toBe(DEFAULTS.theme);
-    expect(settings.locale).toBe(DEFAULTS.locale);
-    expect(existsSync(filePath)).toBe(false);
+  it("saves the valid ones among the changes and keeps the other settings", async () => {
+    const settings = open();
+    await settings.save({ theme: "dark", locale: "ko" });
+    const saved = await settings.save({ theme: "neon", locale: "en", runInTray: null, zoom: 2 });
+    expect(saved).toEqual({ ...DEFAULTS, theme: "dark", locale: "en" });
+    expect(settings.current).toEqual(saved);
+    expect(await open().load()).toEqual(saved);
   });
 
-  it("merges partial saves with current state", async () => {
-    const store = createSettingsStore({ filePath });
-    await store.save({ theme: "dark" });
-    const second = await store.save({ locale: "en" });
-    expect(second.theme).toBe("dark");
-    expect(second.locale).toBe("en");
-
-    const persisted = JSON.parse(readFileSync(filePath, "utf8"));
-    expect(persisted.theme).toBe("dark");
-    expect(persisted.locale).toBe("en");
+  it("keeps the stored settings when one is saved before they were read", async () => {
+    await fs.writeFile(filePath, JSON.stringify({ locale: "en" }));
+    await open().save({ theme: "dark" });
+    expect(await open().load()).toEqual({ ...DEFAULTS, locale: "en", theme: "dark" });
   });
 
-  it("recovers from invalid JSON on disk", async () => {
-    writeFileSync(filePath, "{ this is not json", "utf8");
-    const store = createSettingsStore({ filePath });
-    const settings = await store.load();
-    expect(settings.theme).toBe(DEFAULTS.theme);
+  it("keeps two changes that are saved at the same time", async () => {
+    const settings = open();
+    await Promise.all([settings.save({ theme: "dark" }), settings.save({ reducedMotion: true })]);
+    expect(await open().load()).toEqual({ ...DEFAULTS, theme: "dark", reducedMotion: true });
   });
 
-  it("ignores malicious values via normalize on save", async () => {
-    const store = createSettingsStore({ filePath });
-    const next = await store.save({ theme: "::evil::", locale: "de" });
-    expect(next.theme).toBe(DEFAULTS.theme);
-    expect(next.locale).toBe(DEFAULTS.locale);
+  it("does not put a change into force that could not be saved", async () => {
+    const settings = createAppSettings({ filePath: path.join(folder, "missing", "settings.json") });
+    await expect(settings.save({ theme: "dark" })).rejects.toThrow("ENOENT");
+    expect(settings.current).toEqual(DEFAULTS);
   });
 });

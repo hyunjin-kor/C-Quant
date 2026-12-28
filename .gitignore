@@ -1,22 +1,18 @@
 node_modules/
 dist/
 release/
-.autonomy/
 
-# local dev harness & agent config — kept out of the public repo
+# local files
 .claude/
 CLAUDE.md
 AGENTS.md
-
-# internal planning docs — kept local, not shipped in the public repo
 docs/open-items.md
 docs/roadmap-2026H2.md
 docs/calibration-review-2026-07.md
-
-# local planning docs kept out of the repo
 /*.pdf
 local/
-.superpowers/
+
+# results of tests and tools
 coverage/
 playwright-report/
 test-results/
@@ -29,11 +25,9 @@ Thumbs.db
 .env
 .env.local
 .env.*.local
+electron-builder.env
 
 # editor / OS
 .vscode/
 .idea/
 *.swp
-
-python/__pycache__/
-*.pyc

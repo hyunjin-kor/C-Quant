@@ -1,62 +1,48 @@
 import { describe, it, expect } from "vitest";
-import { catalystEventLog, eventsForMarket, eventsForScenario } from "../src/data/catalystEventLog";
+import { catalystEventLog } from "../src/data/catalystEventLog";
 import { catalystScenarios } from "../src/data/catalystScenarios";
 
-describe("catalystEventLog dataset", () => {
-  it("ships at least one event per shipped scenario", () => {
-    const scenarioIdsInLog = new Set(catalystEventLog.map((event) => event.scenarioId));
-    const missing = catalystScenarios
-      .map((scenario) => scenario.id)
-      .filter((id) => !scenarioIdsInLog.has(id));
-    // It is OK if a small number of scenarios have no events yet — they
-    // remain heuristic. Document the expectation here so a regression
-    // is loud.
-    expect(missing.length).toBeLessThan(catalystScenarios.length);
+const yearsOf = (prefix: string) =>
+  catalystEventLog
+    .filter((event) => event.id.startsWith(prefix))
+    .map((event) => event.observedAt.slice(0, 4));
+
+describe("catalystEventLog", () => {
+  it("uses every id once", () => {
+    const ids = catalystEventLog.map((event) => event.id);
+    expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
   });
 
-  it("every event references at least one primary source URL", () => {
+  it("files events under an existing scenario of the same market", () => {
+    const marketOf = new Map(catalystScenarios.map((scenario) => [scenario.id, scenario.marketId]));
     for (const event of catalystEventLog) {
-      expect(event.references.length).toBeGreaterThan(0);
-      for (const ref of event.references) {
-        expect(ref.label.length).toBeGreaterThan(0);
-        expect(/^https?:\/\//.test(ref.url)).toBe(true);
-      }
+      if (event.scenarioId) expect(marketOf.get(event.scenarioId), event.id).toBe(event.marketId);
     }
   });
 
-  it("targets only known carbon markets", () => {
-    const valid = new Set(["eu-ets", "k-ets", "cn-ets", "shared"]);
-    for (const event of catalystEventLog) {
-      expect(valid.has(event.marketId)).toBe(true);
+  it("has valid dates that are not in the future", () => {
+    const today = new Date().toISOString().slice(0, 10);
+    for (const { id, observedAt } of catalystEventLog) {
+      expect(new Date(observedAt).toISOString().slice(0, 10), id).toBe(observedAt);
+      expect(observedAt <= today, id).toBe(true);
     }
   });
 
-  it("every event uses one of the three confidence tags", () => {
-    const valid = new Set(["verified", "reported", "context"]);
-    for (const event of catalystEventLog) {
-      expect(valid.has(event.confidence)).toBe(true);
+  it("links every event to a source", () => {
+    for (const { id, references } of catalystEventLog) {
+      expect(references.length, id).toBeGreaterThan(0);
+      for (const { url } of references) expect(url, id).toMatch(/^https:\/\//);
     }
   });
 
-  it("observedAt is a valid ISO date", () => {
-    for (const event of catalystEventLog) {
-      const parsed = new Date(event.observedAt);
-      expect(Number.isNaN(parsed.getTime())).toBe(false);
-    }
-  });
-
-  it("eventsForScenario filters correctly", () => {
-    const target = catalystEventLog[0];
-    const subset = eventsForScenario(target.scenarioId);
-    expect(subset.every((event) => event.scenarioId === target.scenarioId)).toBe(true);
-  });
-
-  it("eventsForMarket includes shared events when filtering by a specific market", () => {
-    const eu = eventsForMarket("eu-ets");
-    const ids = new Set(eu.map((event) => event.id));
-    const sharedEvents = catalystEventLog.filter((event) => event.marketId === "shared");
-    for (const sharedEvent of sharedEvents) {
-      expect(ids.has(sharedEvent.id)).toBe(true);
-    }
+  // Recurring events are logged for every year, so that none can be picked by its outcome.
+  it("contains the yearly notices and deadlines without a gap", () => {
+    const years = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
+    expect(yearsOf("eu-msr-notice-")).toEqual(years(2018, 2026));
+    expect(yearsOf("eu-surrender-")).toEqual(years(2019, 2026));
+    expect(yearsOf("kr-surrender-")).toEqual(years(2020, 2026));
+    // The first cycle of China's market covered 2019 and 2020, the second 2021 and 2022.
+    expect(yearsOf("cn-surrender-")).toEqual(["2021", "2023", "2024", "2025", "2026"]);
   });
 });

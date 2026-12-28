@@ -1,0 +1,33 @@
+name: Monthly checks
+
+# Both results depend on the date, so they would break unrelated pull requests in the CI workflow.
+on:
+  schedule:
+    - cron: "0 3 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    name: Date of the last review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: npm run calibration:check
+
+  packages:
+    name: Known vulnerabilities in the packages of the main process
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: npm audit --package-lock-only --omit=dev --audit-level=high

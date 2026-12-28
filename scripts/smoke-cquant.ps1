@@ -1,196 +1,85 @@
+<#
+Starts the packaged app and fails unless its main screen opens, stays open and leaves no
+warning or error in the log of the app. A source that cannot be reached is not a fault of
+the package, nor is a first screen that comes late on a busy computer.
+
+  -Mode dir        release\win-unpacked\C-Quant.exe
+  -Mode portable   release\C-Quant-<version>-portable.exe
+  -Mode all        both, one after the other
+
+Each start has a temporary profile of its own. A C-Quant that is installed on the
+computer may keep running; this script does not touch it.
+#>
 param(
     [ValidateSet("dir", "portable", "all")]
     [string]$Mode = "all",
-    [int]$StartupTimeoutSec = 25,
-    [int]$StableSeconds = 4
+    # The portable file unpacks itself before it starts.
+    [int]$StartupTimeoutSec = 120,
+    # The app reports a late first screen after 10 seconds, and one that does not come after 60.
+    [int]$WatchSec = 20,
+    [int]$WatchLateSec = 60
 )
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$stopScript = Join-Path $PSScriptRoot "stop-running-cquant.ps1"
+$version = (Get-Content -Raw (Join-Path $repoRoot "package.json") | ConvertFrom-Json).version
+$env:CQUANT_DISABLE_UPDATER = "1"
 
-# Resolve the current package version so the portable path matches
-# release\C-Quant-<version>-portable.exe (electron-builder artifact name).
-$packageJson = Get-Content -Raw (Join-Path $repoRoot "package.json") | ConvertFrom-Json
-$cquantVersion = $packageJson.version
-$portableExe = Join-Path $repoRoot ("release\C-Quant-{0}-portable.exe" -f $cquantVersion)
-
-function Invoke-CleanShutdown {
-    & $stopScript | Out-Host
-    Start-Sleep -Milliseconds 400
+# Only the processes of one start have its profile folder in their command line.
+function Get-AppProcessId([string]$ProfileName) {
+    Get-CimInstance Win32_Process -Filter "Name = 'C-Quant.exe'" |
+        Where-Object { $_.CommandLine -and $_.CommandLine.Contains($ProfileName) } |
+        ForEach-Object { $_.ProcessId }
 }
 
-function Find-CQuantWindowProcess {
-    $targets = @("C-Quant", "C-Quant-0.1.0")
-
-    return Get-Process -ErrorAction SilentlyContinue | Where-Object {
-        $targets -contains $_.ProcessName -and $_.MainWindowHandle -ne 0 -and -not [string]::IsNullOrWhiteSpace($_.MainWindowTitle)
-    } | Select-Object -First 1
+function Get-WindowTitle([string]$ProfileName) {
+    Get-AppProcessId $ProfileName |
+        ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue } |
+        ForEach-Object { $_.MainWindowTitle } |
+        Where-Object { $_ } |
+        Select-Object -First 1
 }
 
-function Wait-ForWindowProcess {
-    param(
-        [System.Diagnostics.Process]$Process,
-        [int]$TimeoutSec
-    )
+function Test-App([string]$RelativePath) {
+    $executable = Join-Path $repoRoot $RelativePath
+    if (-not (Test-Path -LiteralPath $executable)) { throw "$RelativePath does not exist. Package the app first." }
 
-    $deadline = (Get-Date).AddSeconds($TimeoutSec)
-
-    while ((Get-Date) -lt $deadline) {
-        $Process.Refresh()
-
-        if ($Process.HasExited) {
-            $windowProcess = Find-CQuantWindowProcess
-
-            if ($null -ne $windowProcess) {
-                return $windowProcess
-            }
-
-            throw "Process exited before creating a window. Exit code: $($Process.ExitCode)"
-        }
-
-        if ($Process.MainWindowHandle -ne 0 -and -not [string]::IsNullOrWhiteSpace($Process.MainWindowTitle)) {
-            return $Process.MainWindowTitle
-        }
-
-        $windowProcess = Find-CQuantWindowProcess
-
-        if ($null -ne $windowProcess) {
-            return $windowProcess
-        }
-
-        Start-Sleep -Milliseconds 500
-    }
-
-    throw "Timed out waiting for the main window after ${TimeoutSec}s."
-}
-
-function Assert-StableProcess {
-    param(
-        [System.Diagnostics.Process]$Process,
-        [int]$StableSeconds
-    )
-
-    $deadline = (Get-Date).AddSeconds($StableSeconds)
-
-    while ((Get-Date) -lt $deadline) {
-        $Process.Refresh()
-
-        if ($Process.HasExited) {
-            throw "Process exited during the ${StableSeconds}s stability window. Exit code: $($Process.ExitCode)"
-        }
-
-        Start-Sleep -Milliseconds 500
-    }
-}
-
-function Assert-HealthyWindowTitle {
-    param(
-        [string]$WindowTitle
-    )
-
-    $failurePatterns = @(
-        "failed to load",
-        "renderer stopped",
-        "stopped responding",
-        "startup timed out",
-        "startup failed"
-    )
-
-    foreach ($pattern in $failurePatterns) {
-        if ($WindowTitle -match $pattern) {
-            throw "Detected fallback startup window title: $WindowTitle"
-        }
-    }
-}
-
-function Test-CQuantExecutable {
-    param(
-        [string]$Label,
-        [string]$ExecutablePath
-    )
-
-    if (-not (Test-Path -LiteralPath $ExecutablePath)) {
-        throw "Missing executable for '$Label': $ExecutablePath"
-    }
-
-    Write-Host "[INFO] Starting smoke check for $Label"
-    Invoke-CleanShutdown
-
-    $process = $null
+    $profileName = "c-quant-smoke-" + [guid]::NewGuid()
+    $userData = Join-Path ([IO.Path]::GetTempPath()) $profileName
+    Write-Host "Starting $RelativePath"
+    $started = Start-Process -FilePath $executable -ArgumentList "--user-data-dir=`"$userData`"" -PassThru
 
     try {
-        $process = Start-Process -FilePath $ExecutablePath -WorkingDirectory (Split-Path -Parent $ExecutablePath) -PassThru
-        $windowProcess = Wait-ForWindowProcess -Process $process -TimeoutSec $StartupTimeoutSec
-
-        if ($windowProcess -is [string]) {
-            $windowTitle = $windowProcess
-            $stableProcess = $process
-        }
-        else {
-            $windowTitle = $windowProcess.MainWindowTitle
-            $stableProcess = $windowProcess
+        $deadline = (Get-Date).AddSeconds($StartupTimeoutSec)
+        while (-not (Get-WindowTitle $profileName)) {
+            if ($started.HasExited) { throw "$RelativePath ended before it opened a window." }
+            if ((Get-Date) -gt $deadline) { throw "$RelativePath opened no window within $StartupTimeoutSec seconds." }
+            Start-Sleep -Milliseconds 500
         }
 
-        Assert-StableProcess -Process $stableProcess -StableSeconds $StableSeconds
-        Assert-HealthyWindowTitle -WindowTitle $windowTitle
-
-        [pscustomobject]@{
-            label = $Label
-            path = $ExecutablePath
-            pid = $stableProcess.Id
-            title = $windowTitle
-            startup_timeout_sec = $StartupTimeoutSec
-            stable_seconds = $StableSeconds
-            status = "passed"
-        }
+        Start-Sleep -Seconds $WatchSec
+        $log = Join-Path $userData "logs\cquant.log"
+        $lateLine = "The first screen is late"
+        if (Select-String -LiteralPath $log -Pattern $lateLine -Quiet) { Start-Sleep -Seconds $WatchLateSec }
+        $title = Get-WindowTitle $profileName
+        if ($title -cne "C-Quant") { throw "$RelativePath shows the window '$title' instead of the main screen." }
+        $problems = @(Select-String -LiteralPath $log -Pattern "\[(warn|error)\] (?!Sources failed|$lateLine)")
+        if ($problems.Count -gt 0) { throw "$RelativePath reported a problem: $($problems.Line -join "`n")" }
+        Write-Host "Passed: the main screen opened and stayed open."
     }
     finally {
-        Invoke-CleanShutdown
+        # Windows lists a stopped process, and locks its files, for some seconds more.
+        while ($ids = Get-AppProcessId $profileName) {
+            Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 500
+        }
+        # The portable file ends by itself after it has deleted what it unpacked.
+        $started | Wait-Process -Timeout 60 -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $userData -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
-$targets = switch ($Mode) {
-    "dir" {
-        @(
-            [pscustomobject]@{
-                label = "win-unpacked"
-                path = Join-Path $repoRoot "release\win-unpacked\C-Quant.exe"
-            }
-        )
-    }
-    "portable" {
-        @(
-            [pscustomobject]@{
-                label = "portable"
-                path = $portableExe
-            }
-        )
-    }
-    default {
-        @(
-            [pscustomobject]@{
-                label = "win-unpacked"
-                path = Join-Path $repoRoot "release\win-unpacked\C-Quant.exe"
-            },
-            [pscustomobject]@{
-                label = "portable"
-                path = $portableExe
-            }
-        )
-    }
-}
-
-$results = @()
-
-foreach ($target in $targets) {
-    $results += Test-CQuantExecutable -Label $target.label -ExecutablePath $target.path
-}
-
-Write-Host ""
-Write-Host "Smoke summary"
-$results | ForEach-Object {
-    Write-Host ("[PASS] {0} | title: {1} | pid: {2}" -f $_.label, $_.title, $_.pid)
-}
+if ($Mode -ne "portable") { Test-App "release\win-unpacked\C-Quant.exe" }
+if ($Mode -ne "dir") { Test-App "release\C-Quant-$version-portable.exe" }
