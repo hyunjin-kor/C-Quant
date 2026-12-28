@@ -1,195 +1,89 @@
-#!/usr/bin/env node
 /**
- * Real screenshot capture for the README and USAGE guide.
+ * Takes the pictures for the documentation. Run "npm run build" first.
  *
- * Launches the packaged-equivalent renderer in Electron via Playwright,
- * walks through the four surfaces in both themes, opens the command
- * palette and the watchlist drawer, and saves PNGs to docs/images/.
+ * They show the made-up prices of the tests, because the exchanges do not let others
+ * publish their prices.
  *
- * Run with:
- *   npm run build       # so dist/ is ready
- *   npm run capture     # this script
- *
- * The script intentionally pre-seeds localStorage so the renderer mounts
- * deterministically (English locale, light theme, command surface).
+ *   npm run capture               saves them in docs/images
+ *   npm run capture -- <folder>   saves them somewhere else
  */
+/* global document, requestAnimationFrame */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { mock } from "node:test";
+import { _electron } from "@playwright/test";
+import { syntheticPayload } from "../e2e/syntheticPayload.ts";
 
-import { _electron as electron } from "@playwright/test";
-import { mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+const root = path.join(import.meta.dirname, "..");
+const folder = path.resolve(process.argv[2] ?? path.join(root, "docs", "images"));
 
-const REPO_ROOT = resolve(".");
-const OUT_DIR = join(REPO_ROOT, "docs", "images");
-const VIEWPORT = { width: 1440, height: 900 };
-const RENDER_SETTLE_MS = 4500; // Time for live source IPC + chart renders to settle.
+const VIEWS = [
+  { surface: "overview", theme: "light" },
+  { surface: "overview", theme: "dark" },
+  { surface: "prices", theme: "light" },
+  { surface: "drivers", theme: "light" },
+  { surface: "sources", theme: "light" }
+].flatMap((view) => ["en", "ko"].map((locale) => ({ ...view, locale })));
 
-mkdirSync(OUT_DIR, { recursive: true });
+// A moment when all sources have a price of the same day, whenever the pictures are taken.
+// Around the turn of the year, for example, there are no EU auctions.
+const NOW = new Date("2026-12-08T22:00:00Z");
+mock.timers.enable({ apis: ["Date"], now: NOW });
+const payload = syntheticPayload();
+mock.timers.reset();
 
-function log(...args) {
-  console.log("[capture]", ...args);
-}
+const profile = mkdtempSync(path.join(os.tmpdir(), "c-quant-capture-"));
+const settings = { locale: "en", theme: "system", firstRunCompletedAt: new Date().toISOString() };
+writeFileSync(path.join(profile, "settings.json"), JSON.stringify(settings));
 
-async function seedAndReload(window, { theme, locale, surface, market }) {
-  // Seed both localStorage (for first paint) AND the bridge-backed settings
-  // store (so the loadAppSettings hydration effect doesn't override us).
-  await window.evaluate(
-    async ({ theme, locale, surface, market }) => {
-      try {
-        if (theme) window.localStorage.setItem("cquant:theme", theme);
-        if (locale) window.localStorage.setItem("cquant:locale", locale);
-        if (surface) window.localStorage.setItem("cquant:surface", surface);
-        if (market) window.localStorage.setItem("cquant:market", market);
-      } catch {
-        // ignore
-      }
-      const bridge = window.desktopBridge;
-      if (bridge && bridge.saveAppSettings) {
-        try {
-          await bridge.saveAppSettings({ theme, locale, surface, market });
-        } catch {
-          // ignore
-        }
-      }
-    },
-    { theme, locale, surface, market }
+const app = await _electron.launch({
+  args: [root, `--user-data-dir=${profile}`],
+  env: { ...process.env, CQUANT_LOAD_DIST: "1", ELECTRON_RUN_AS_NODE: undefined }
+});
+try {
+  const page = await app.firstWindow();
+  await app.evaluate(({ ipcMain, Notification }, prices) => {
+    // A notification would add an entry to the Start menu.
+    Notification.isSupported = () => false;
+    globalThis.fetch = async () => {
+      throw new Error("The pictures need no network.");
+    };
+    ipcMain.removeHandler("refresh-connected-sources");
+    ipcMain.handle("refresh-connected-sources", () => prices);
+    ipcMain.removeHandler("get-live-quote-history");
+    ipcMain.handle(
+      "get-live-quote-history",
+      (_event, { quoteId }) => prices.liveQuotes.find(({ id }) => id === quoteId).series
+    );
+  }, payload);
+  await page.clock.setFixedTime(NOW);
+  // The page may have asked for real prices before the lines above.
+  await page.reload();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Neither the real mouse pointer nor a simulated one may leave a trace in the pictures.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].setIgnoreMouseEvents(true)
   );
-  await window.reload();
-  await window.waitForLoadState("domcontentloaded");
-  await window.waitForSelector("#root .app-shell", { timeout: 15_000 });
-  await window.waitForTimeout(RENDER_SETTLE_MS);
-}
+  const press = (button) => page.locator(button).dispatchEvent("click");
 
-async function snap(window, name) {
-  const file = join(OUT_DIR, `${name}.png`);
-  await window.screenshot({ path: file, fullPage: false });
-  log(`saved ${name}.png`);
-}
-
-async function main() {
-  log(`launching Electron from ${REPO_ROOT}`);
-  const electronApp = await electron.launch({
-    args: [REPO_ROOT],
-    env: {
-      ...process.env,
-      NODE_ENV: "production",
-      CQUANT_DISABLE_UPDATER: "1",
-      CQUANT_OPEN_DEVTOOLS: "0",
-      // Bypass the Vite dev server lookup; load the production dist/.
-      CQUANT_LOAD_DIST: "1"
-    }
-  });
-
-  try {
-    const window = await electronApp.firstWindow();
-    await window.waitForLoadState("domcontentloaded");
-    await window.setViewportSize(VIEWPORT);
-    await window.waitForSelector("#root .app-shell", { timeout: 30_000 });
-
-    log("renderer mounted");
-
-    // 1. Light · Command surface (cover image)
-    await seedAndReload(window, {
-      theme: "light",
-      locale: "en",
-      surface: "command",
-      market: "k-ets"
+  mkdirSync(folder, { recursive: true });
+  await page.locator('.updated [aria-busy="false"]').waitFor();
+  for (const { surface, theme, locale } of VIEWS) {
+    await page.emulateMedia({ colorScheme: theme });
+    await press(`button[lang="${locale}"]`);
+    await press(`[data-surface="${surface}"]`);
+    await page.locator(".chart-placeholder").first().waitFor({ state: "detached" });
+    // The charts are drawn again when the fonts have arrived.
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
-    await snap(window, "shot-command-light");
-
-    // 2. Light · Desk
-    await seedAndReload(window, {
-      theme: "light",
-      locale: "en",
-      surface: "desk",
-      market: "k-ets"
-    });
-    await snap(window, "shot-desk-light");
-
-    // 3. Light · Drivers
-    await seedAndReload(window, {
-      theme: "light",
-      locale: "en",
-      surface: "drivers",
-      market: "k-ets"
-    });
-    await snap(window, "shot-drivers-light");
-
-    // 4. Light · Sources
-    await seedAndReload(window, {
-      theme: "light",
-      locale: "en",
-      surface: "sources",
-      market: "k-ets"
-    });
-    await snap(window, "shot-sources-light");
-
-    // 5. Dark · Command (for the side-by-side)
-    await seedAndReload(window, {
-      theme: "dark",
-      locale: "en",
-      surface: "command",
-      market: "k-ets"
-    });
-    await snap(window, "shot-command-dark");
-
-    // 5b. Light · Command in Korean (bilingual preview)
-    await seedAndReload(window, {
-      theme: "light",
-      locale: "ko",
-      surface: "command",
-      market: "k-ets"
-    });
-    await snap(window, "shot-command-light-ko");
-
-    // 6. Cmd+K palette opened (light)
-    await seedAndReload(window, {
-      theme: "light",
-      locale: "en",
-      surface: "command",
-      market: "k-ets"
-    });
-    await window.keyboard.press("Control+K");
-    await window.waitForSelector(".cmdk-overlay", { timeout: 5_000 });
-    await window.waitForTimeout(400);
-    await window.keyboard.type("theme", { delay: 30 });
-    await window.waitForTimeout(400);
-    await snap(window, "shot-cmd-k");
-    await window.keyboard.press("Escape");
-    await window.waitForTimeout(300);
-
-    // 7. Watchlist drawer with one pinned view (light)
-    log("seeding a watchlist entry via the bridge");
-    await window.evaluate(async () => {
-      const bridge = window.desktopBridge;
-      if (bridge && bridge.watchlistAdd) {
-        await bridge.watchlistAdd({
-          id: "command-k-ets-demo",
-          label: "K-ETS · command",
-          marketId: "k-ets",
-          surface: "command",
-          createdAt: new Date().toISOString()
-        });
-      }
-    });
-    // open palette → "Open watchlist"
-    await window.keyboard.press("Control+K");
-    await window.waitForSelector(".cmdk-overlay", { timeout: 5_000 });
-    await window.keyboard.type("Open watchlist", { delay: 30 });
-    await window.waitForTimeout(400);
-    await window.keyboard.press("Enter");
-    await window.waitForSelector(".drawer-overlay", { timeout: 5_000 });
-    await window.waitForTimeout(500);
-    await snap(window, "shot-watchlist-drawer");
-    await window.keyboard.press("Escape");
-    await window.waitForTimeout(300);
-
-    log("all captures complete");
-  } catch (error) {
-    console.error("[capture] failed:", error);
-    process.exitCode = 1;
-  } finally {
-    await electronApp.close();
+    const file = path.join(folder, `${surface}-${theme}-${locale}.png`);
+    await page.screenshot({ path: file, scale: "css", animations: "disabled" });
   }
+  console.log(`Saved ${VIEWS.length} pictures in ${folder}.`);
+} finally {
+  await app.close();
+  rmSync(profile, { recursive: true, maxRetries: 10, retryDelay: 100 });
 }
-
-void main();

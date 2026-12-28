@@ -1,99 +1,117 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
-import { createWindowStateStore } from "../electron/windowState.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { readWindowState, startBounds, trackWindowState } from "../electron/windowState.js";
 
-let tempDir;
-let statePath;
+const DESK = { x: 0, y: 0, width: 1920, height: 1040 };
+const SECOND = { x: 1920, y: 0, width: 2560, height: 1400 };
 
-beforeEach(() => {
-  tempDir = mkdtempSync(join(tmpdir(), "cquant-winstate-"));
-  statePath = join(tempDir, "window-state.json");
+/** Like Electron, it takes the first display when there is none under the window. */
+const screenWith = (...areas) => ({
+  getPrimaryDisplay: () => ({ workArea: areas[0] }),
+  getDisplayMatching: ({ x }) => ({
+    workArea: areas.find((area) => x >= area.x && x < area.x + area.width) ?? areas[0]
+  })
 });
 
-afterEach(() => {
-  rmSync(tempDir, { recursive: true, force: true });
-});
+describe("startBounds", () => {
+  const onSecond = { x: 2100, y: 120, width: 1280, height: 800, maximized: false };
 
-const display = (workArea = { x: 0, y: 0, width: 1920, height: 1080 }) => ({ workArea });
-
-describe("getInitialBounds", () => {
-  it("falls back to defaults when no state exists", () => {
-    const store = createWindowStateStore({ statePath, defaults: {} });
-    const bounds = store.getInitialBounds({
-      workArea: { x: 0, y: 0, width: 1920, height: 1080 },
-      displays: [display()]
-    });
-    expect(bounds.width).toBeGreaterThanOrEqual(980);
-    expect(bounds.height).toBeGreaterThanOrEqual(680);
-    expect(bounds.maximized).toBe(false);
+  it("centres the window on the main display at the first start", () => {
+    const bounds = startBounds(null, screenWith(DESK, SECOND));
+    expect(bounds).toEqual({ x: 180, y: 40, width: 1560, height: 960 });
   });
 
-  it("restores saved bounds when display still covers them", () => {
-    writeFileSync(
-      statePath,
-      JSON.stringify({ x: 200, y: 100, width: 1280, height: 800, maximized: true })
-    );
-    const store = createWindowStateStore({ statePath, defaults: {} });
-    const bounds = store.getInitialBounds({
-      workArea: { x: 0, y: 0, width: 1920, height: 1080 },
-      displays: [display()]
+  it("puts the window back where it was", () => {
+    expect(startBounds(onSecond, screenWith(DESK, SECOND))).toEqual({
+      x: 2100,
+      y: 120,
+      width: 1280,
+      height: 800
     });
-    expect(bounds.x).toBe(200);
-    expect(bounds.y).toBe(100);
-    expect(bounds.width).toBe(1280);
-    expect(bounds.height).toBe(800);
-    expect(bounds.maximized).toBe(true);
   });
 
-  it("rejects bounds that no longer overlap any display", () => {
-    writeFileSync(
-      statePath,
-      JSON.stringify({ x: 9000, y: 9000, width: 1280, height: 800, maximized: false })
-    );
-    const store = createWindowStateStore({ statePath, defaults: {} });
-    const bounds = store.getInitialBounds({
-      workArea: { x: 0, y: 0, width: 1920, height: 1080 },
-      displays: [display()]
-    });
-    // fell back to centered defaults
-    expect(bounds.x).not.toBe(9000);
-    expect(bounds.maximized).toBe(false);
+  it("brings the window back into view when its display is gone", () => {
+    const bounds = startBounds(onSecond, screenWith(DESK));
+    expect(bounds).toEqual({ x: 640, y: 120, width: 1280, height: 800 });
   });
 
-  it("clamps absurd width/height", () => {
-    writeFileSync(
-      statePath,
-      JSON.stringify({ x: 0, y: 0, width: 99999, height: 99999, maximized: false })
-    );
-    const store = createWindowStateStore({ statePath, defaults: {} });
-    const bounds = store.getInitialBounds({
-      workArea: { x: 0, y: 0, width: 1920, height: 1080 },
-      displays: [display()]
-    });
-    expect(bounds.width).toBeLessThanOrEqual(4000);
-    expect(bounds.height).toBeLessThanOrEqual(4000);
+  it("shrinks a window that is larger than the display", () => {
+    const large = { x: 1920, y: 0, width: 2560, height: 1400 };
+    expect(startBounds(large, screenWith(DESK))).toEqual(DESK);
+  });
+
+  it("keeps the title bar in view on a display below the smallest window size", () => {
+    const small = screenWith({ x: 0, y: 25, width: 800, height: 560 });
+    const expected = { x: 0, y: 25, width: 980, height: 680 };
+    expect(startBounds(null, small)).toEqual(expected);
+    expect(startBounds(onSecond, small)).toEqual(expected);
   });
 });
 
-describe("persist via mock window", () => {
-  it("writes the file on track + emit", () => {
-    const store = createWindowStateStore({ statePath, defaults: {} });
-    const handlers = {};
-    const fakeWindow = {
-      isDestroyed: () => false,
+describe("saved state", () => {
+  const normal = { x: 50, y: 60, width: 1100, height: 700 };
+  let folder;
+  let filePath;
+  let window;
+
+  beforeEach(() => {
+    folder = fs.mkdtempSync(path.join(os.tmpdir(), "c-quant-"));
+    filePath = path.join(folder, "window-state.json");
+    window = Object.assign(new EventEmitter(), {
+      getNormalBounds: () => normal,
       isMaximized: () => false,
-      getBounds: () => ({ x: 50, y: 60, width: 1100, height: 700 }),
-      getNormalBounds: () => ({ x: 50, y: 60, width: 1100, height: 700 }),
-      on: (event, handler) => {
-        handlers[event] = handler;
-      }
-    };
-    store.track(fakeWindow);
-    store.persist(fakeWindow);
-    expect(existsSync(statePath)).toBe(true);
-    const persisted = JSON.parse(readFileSync(statePath, "utf8"));
-    expect(persisted.width).toBe(1100);
+      isMinimized: () => false
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    fs.rmSync(folder, { recursive: true });
+  });
+
+  it("is null before the first one and for a damaged file", () => {
+    expect(readWindowState(filePath)).toBeNull();
+    for (const damaged of ['{ "x": 1', "null", '{ "x": 1, "y": 2, "width": "wide" }']) {
+      fs.writeFileSync(filePath, damaged);
+      expect(readWindowState(filePath), damaged).toBeNull();
+    }
+  });
+
+  it("is saved once the user has stopped moving the window", () => {
+    vi.useFakeTimers();
+    trackWindowState(window, filePath);
+    window.emit("move");
+    vi.advanceTimersByTime(200);
+    window.emit("resize");
+    vi.advanceTimersByTime(200);
+    expect(readWindowState(filePath)).toBeNull();
+    vi.advanceTimersByTime(200);
+    expect(readWindowState(filePath)).toEqual({ ...normal, maximized: false });
+  });
+
+  it("holds the size before the window was maximized", () => {
+    window.isMaximized = () => true;
+    trackWindowState(window, filePath);
+    window.emit("close");
+    expect(readWindowState(filePath)).toEqual({ ...normal, maximized: true });
+  });
+
+  it("remembers a maximized window that was minimized at the end", () => {
+    window.isMaximized = () => true;
+    trackWindowState(window, filePath);
+    window.emit("close");
+    Object.assign(window, { isMaximized: () => false, isMinimized: () => true });
+    window.emit("close");
+    expect(readWindowState(filePath).maximized).toBe(true);
+  });
+
+  it("does not keep the window from closing when it cannot be saved", () => {
+    const logger = { warn: vi.fn() };
+    trackWindowState(window, path.join(folder, "missing", "window-state.json"), logger);
+    window.emit("close");
+    expect(logger.warn).toHaveBeenCalledOnce();
   });
 });

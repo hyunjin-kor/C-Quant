@@ -1,8 +1,8 @@
 {
   "name": "c-quant",
-  "version": "1.10.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Carbon decision-support desktop for EU ETS, K-ETS, and China ETS — research, monitoring, and briefing.",
+  "description": "Desktop app for the official carbon prices of the EU ETS, K-ETS and China ETS, with their sources and price drivers.",
   "repository": {
     "type": "git",
     "url": "https://github.com/hyunjin-kor/C-Quant.git"
@@ -25,26 +25,23 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:node": "node --test tests/localization*.test.mjs",
-    "test:all": "npm run test && npm run test:node",
     "build": "npm run type-check && vite build",
     "bundle:check": "node scripts/check-bundle-size.mjs",
     "encoding:check": "node scripts/check-encoding.mjs",
-    "ci:verify": "node --check electron/main.js && node --check electron/preload.js && node --check electron/security.js && node --check electron/cache.js && node --check electron/logger.js && node --check electron/windowState.js && node --check electron/appSettings.js && node --check electron/liveSources.js && node --check electron/autoUpdate.js && node --check electron/sentry.js && node --check electron/exporters.js && node --check electron/watchlist.js && node --check electron/backtests.js && node --check electron/analytics.js && node --check electron/alerts.js && node --check electron/institutionalFeeds.js && node --check electron/freeFeeds.js && node --check scripts/check-calibration-freshness.mjs",
+    "ci:verify": "node scripts/check-syntax.mjs",
     "calibration:check": "node scripts/check-calibration-freshness.mjs",
-    "preview": "vite preview",
+    "prices:update": "node scripts/build-price-anchors.mjs && prettier --write src/data/officialMonthlyCloses.ts",
     "smoke:dir": "powershell -ExecutionPolicy Bypass -File scripts/smoke-cquant.ps1 -Mode dir",
     "smoke:portable": "powershell -ExecutionPolicy Bypass -File scripts/smoke-cquant.ps1 -Mode portable",
     "smoke:release": "powershell -ExecutionPolicy Bypass -File scripts/smoke-cquant.ps1 -Mode all",
-    "package:dir": "powershell -ExecutionPolicy Bypass -File scripts/stop-running-cquant.ps1 && npm.cmd run build && set CSC_IDENTITY_AUTO_DISCOVERY=false && electron-builder --win dir",
-    "package:portable": "powershell -ExecutionPolicy Bypass -File scripts/stop-running-cquant.ps1 && npm.cmd run build && set CSC_IDENTITY_AUTO_DISCOVERY=false && electron-builder --win portable",
+    "package:dir": "powershell -ExecutionPolicy Bypass -File scripts/stop-running-cquant.ps1 && npm.cmd run build && electron-builder --win dir",
+    "package:portable": "powershell -ExecutionPolicy Bypass -File scripts/stop-running-cquant.ps1 && npm.cmd run build && electron-builder --win portable",
     "package:nsis": "npm run build && electron-builder --win nsis",
     "package:mac": "npm run build && electron-builder --mac",
     "package:linux": "npm run build && electron-builder --linux",
-    "package:all": "npm run build && electron-builder -mwl",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",
-    "capture": "node scripts/capture-screenshots.mjs"
+    "capture": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/capture-screenshots.mjs"
   },
   "engines": {
     "node": ">=24"
@@ -54,48 +51,45 @@
     "email": "167435838+hyunjin-kor@users.noreply.github.com"
   },
   "dependencies": {
-    "@fontsource-variable/fraunces": "^5.2.9",
-    "@fontsource-variable/inter": "^5.2.8",
-    "@fontsource/pretendard": "^5.2.5",
-    "@sentry/electron": "^7.12.0",
-    "electron-updater": "^6.8.3",
-    "exceljs": "^4.4.0",
-    "lightweight-charts": "^5.2.0",
-    "react": "^19.2.5",
-    "react-dom": "^19.2.5"
+    "electron-updater": "^6.8.11",
+    "exceljs": "^4.4.0"
   },
   "overrides": {
     "uuid": ">=14.0.0",
-    "esbuild": ">=0.25.0"
+    "unzipper": "^0.12.5",
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   },
   "devDependencies": {
-    "@playwright/test": "^1.59.1",
-    "@types/node": "^22.10.5",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "@typescript-eslint/eslint-plugin": "^8.20.0",
-    "@typescript-eslint/parser": "^8.20.0",
-    "@vitejs/plugin-react-swc": "^4.3.0",
-    "@vitest/coverage-v8": "^4.1.10",
-    "concurrently": "^9.2.1",
-    "electron": "^41.3.0",
-    "electron-builder": "^26.8.1",
+    "@fontsource/pretendard": "^5.3.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react-swc": "^4.3.3",
+    "@vitest/coverage-v8": "^4.1.12",
+    "concurrently": "^9.2.5",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "eslint": "^9.18.0",
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-react": "^7.37.4",
     "eslint-plugin-react-hooks": "^5.1.0",
     "globals": "^15.14.0",
-    "prettier": "^3.4.2",
+    "lightweight-charts": "^5.4.0",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.20.0",
-    "vite": "^8.0.10",
-    "vitest": "^4.1.10",
-    "wait-on": "^9.0.5"
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.6",
+    "vitest": "^4.1.12",
+    "wait-on": "^9.5.1"
   },
   "build": {
     "appId": "com.cquant.desktop",
     "productName": "C-Quant",
-    "electronDist": "node_modules/electron/dist",
     "directories": {
       "output": "release"
     },
@@ -103,7 +97,27 @@
       "dist/**/*",
       "assets/**/*",
       "electron/**/*",
-      "package.json"
+      "package.json",
+      "!**/*.map",
+      "!node_modules/exceljs/dist/**"
+    ],
+    "extraResources": [
+      {
+        "from": "LICENSE",
+        "to": "licenses/C-Quant.txt"
+      },
+      {
+        "from": "NOTICE",
+        "to": "licenses/NOTICE.txt"
+      },
+      {
+        "from": "dist/licenses.md",
+        "to": "licenses/page-packages.md"
+      },
+      {
+        "from": "node_modules/@fontsource/pretendard/LICENSE",
+        "to": "licenses/Pretendard.txt"
+      }
     ],
     "publish": [
       {
@@ -118,15 +132,11 @@
       "target": [
         "portable",
         "nsis"
-      ],
-      "signtoolOptions": {
-        "signingHashAlgorithms": [
-          "sha256"
-        ]
-      }
+      ]
     },
     "portable": {
-      "artifactName": "C-Quant-${version}-portable.${ext}"
+      "artifactName": "C-Quant-${version}-portable.${ext}",
+      "unpackDirName": true
     },
     "nsis": {
       "oneClick": false,
@@ -145,24 +155,13 @@
             "x64",
             "arm64"
           ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "x64",
-            "arm64"
-          ]
         }
       ],
       "artifactName": "C-Quant-${version}-${arch}.${ext}",
-      "hardenedRuntime": true,
-      "gatekeeperAssess": false
-    },
-    "dmg": {
-      "writeUpdateInfo": true
+      "identity": "-",
+      "hardenedRuntime": false
     },
     "linux": {
-      "category": "Finance",
       "icon": "assets/app-icon.png",
       "target": [
         "AppImage",

@@ -1,149 +1,81 @@
 "use strict";
 
-/**
- * Persist the main window's bounds + maximized state across launches.
- *
- *   const state = createWindowStateStore({ statePath, defaultBounds });
- *   const bounds = state.getInitialBounds(workArea);
- *   state.track(window);
- */
+/** Place and size of the window, kept in <userData>/window-state.json. */
 
 const fs = require("node:fs");
-const path = require("node:path");
 
 const MIN_WIDTH = 980;
 const MIN_HEIGHT = 680;
-const MAX_RESONABLE_WIDTH = 4000;
-const MAX_RESONABLE_HEIGHT = 4000;
+const SAVE_DELAY_MS = 250;
 
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
+/** When the limits exclude each other, the lower one wins. */
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+/** Moves and shrinks bounds into the work area of a display. */
+function fitInto({ x, y, width, height }, area) {
+  const fittedWidth = clamp(width, MIN_WIDTH, area.width);
+  const fittedHeight = clamp(height, MIN_HEIGHT, area.height);
+  return {
+    x: clamp(x, area.x, area.x + area.width - fittedWidth),
+    y: clamp(y, area.y, area.y + area.height - fittedHeight),
+    width: fittedWidth,
+    height: fittedHeight
+  };
 }
 
-function load(statePath) {
+function centredIn(area) {
+  const width = clamp(area.width - 80, MIN_WIDTH, 1560);
+  const height = clamp(area.height - 80, MIN_HEIGHT, 980);
+  return {
+    x: Math.round(area.x + (area.width - width) / 2),
+    y: Math.round(area.y + (area.height - height) / 2),
+    width,
+    height
+  };
+}
+
+/** The saved state, or null before the first one and for a damaged file. */
+function readWindowState(filePath) {
   try {
-    const raw = fs.readFileSync(statePath, "utf8");
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return null;
-    return parsed;
+    const { x, y, width, height, maximized } = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    return [x, y, width, height].every(Number.isInteger)
+      ? { x, y, width, height, maximized }
+      : null;
   } catch {
     return null;
   }
 }
 
-function save(statePath, state) {
+/** Bounds for a new window: the saved ones, or centred ones, inside a display that exists. */
+function startBounds(saved, screen) {
+  const { workArea } = saved ? screen.getDisplayMatching(saved) : screen.getPrimaryDisplay();
+  return fitInto(saved ?? centredIn(workArea), workArea);
+}
+
+function saveWindowState(window, filePath, logger) {
+  // A minimized window does not tell whether it was maximized before.
+  if (window.isMinimized()) return;
+  const state = { ...window.getNormalBounds(), maximized: window.isMaximized() };
   try {
-    fs.mkdirSync(path.dirname(statePath), { recursive: true });
-    fs.writeFileSync(statePath, JSON.stringify(state, null, 2), "utf8");
-  } catch {
-    // best-effort
+    fs.writeFileSync(filePath, JSON.stringify(state));
+  } catch (error) {
+    logger.warn("The place of the window was not saved:", error);
   }
 }
 
-function isFiniteNumber(value) {
-  return typeof value === "number" && Number.isFinite(value);
+/** Saves the state shortly after every change and when the window closes. */
+function trackWindowState(window, filePath, logger) {
+  let timer = null;
+  const saveSoon = () => {
+    clearTimeout(timer);
+    timer = setTimeout(saveWindowState, SAVE_DELAY_MS, window, filePath, logger);
+  };
+  window.on("resize", saveSoon);
+  window.on("move", saveSoon);
+  window.on("close", () => {
+    clearTimeout(timer);
+    saveWindowState(window, filePath, logger);
+  });
 }
 
-function rectIntersects(a, b) {
-  return !(
-    a.x + a.width <= b.x ||
-    a.y + a.height <= b.y ||
-    a.x >= b.x + b.width ||
-    a.y >= b.y + b.height
-  );
-}
-
-function isOnAnyDisplay(bounds, displays) {
-  return displays.some((d) => rectIntersects(bounds, d.workArea));
-}
-
-function defaultBoundsForWorkArea(workArea, defaults) {
-  const width = clamp(
-    Math.round(workArea.width - 80),
-    defaults.minWidth ?? MIN_WIDTH,
-    defaults.maxWidth ?? 1560
-  );
-  const height = clamp(
-    Math.round(workArea.height - 80),
-    defaults.minHeight ?? MIN_HEIGHT,
-    defaults.maxHeight ?? 980
-  );
-  const x = Math.round(workArea.x + (workArea.width - width) / 2);
-  const y = Math.round(workArea.y + (workArea.height - height) / 2);
-  return { x, y, width, height };
-}
-
-function createWindowStateStore({ statePath, defaults = {} }) {
-  let saved = load(statePath);
-
-  function getInitialBounds({ workArea, displays }) {
-    const fallback = defaultBoundsForWorkArea(workArea, defaults);
-
-    if (
-      !saved ||
-      !isFiniteNumber(saved.x) ||
-      !isFiniteNumber(saved.y) ||
-      !isFiniteNumber(saved.width) ||
-      !isFiniteNumber(saved.height)
-    ) {
-      return { ...fallback, maximized: false };
-    }
-
-    const candidate = {
-      x: Math.round(saved.x),
-      y: Math.round(saved.y),
-      width: clamp(Math.round(saved.width), defaults.minWidth ?? MIN_WIDTH, MAX_RESONABLE_WIDTH),
-      height: clamp(
-        Math.round(saved.height),
-        defaults.minHeight ?? MIN_HEIGHT,
-        MAX_RESONABLE_HEIGHT
-      )
-    };
-
-    // Reject bounds that don't overlap any current display (e.g. the user
-    // unplugged a monitor or moved the laptop to a different setup).
-    if (!isOnAnyDisplay(candidate, displays)) {
-      return { ...fallback, maximized: false };
-    }
-
-    return { ...candidate, maximized: !!saved.maximized };
-  }
-
-  function persist(window) {
-    if (!window || window.isDestroyed()) return;
-    const isMaximized = window.isMaximized();
-    // When maximized, save the *normal* bounds so the next launch isn't full-screen.
-    const bounds = isMaximized ? window.getNormalBounds() : window.getBounds();
-    saved = {
-      x: bounds.x,
-      y: bounds.y,
-      width: bounds.width,
-      height: bounds.height,
-      maximized: isMaximized
-    };
-    save(statePath, saved);
-  }
-
-  function track(window) {
-    if (!window || window.isDestroyed()) return;
-
-    let timer = null;
-    const schedulePersist = () => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => persist(window), 250);
-    };
-
-    window.on("resize", schedulePersist);
-    window.on("move", schedulePersist);
-    window.on("maximize", () => persist(window));
-    window.on("unmaximize", () => persist(window));
-    window.on("close", () => {
-      if (timer) clearTimeout(timer);
-      persist(window);
-    });
-  }
-
-  return { getInitialBounds, track, persist };
-}
-
-module.exports = { createWindowStateStore, MIN_WIDTH, MIN_HEIGHT };
+module.exports = { MIN_WIDTH, MIN_HEIGHT, readWindowState, startBounds, trackWindowState };

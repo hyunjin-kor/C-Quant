@@ -1,109 +1,70 @@
 import { catalystEventLog } from "./catalystEventLog";
-import { catalystScenarios, getHeuristicInteractionMultiplier } from "./catalystScenarios";
+import { HEURISTIC_INTERACTION_MULTIPLIERS } from "./catalystScenarios";
 import { getPriceAnchorsByMarket } from "./historicalPriceAnchors";
-import { runEventStudy } from "../lib/eventStudy";
-import type { CatalystCalibrationRecord, CatalystScenario } from "../types";
+import {
+  evaluateEvent,
+  evaluateScenarios,
+  type EventResult,
+  type EventStudyConfig,
+  type ScenarioResult
+} from "../lib/eventStudy";
+import type { CatalystCalibrationStatus, CatalystScenario } from "../types";
 
-const REVIEWED_AT = "2026-07-20";
+/** Date of the last review of the event log, the price anchors and this configuration. */
+export const REVIEWED_AT = "2026-12-25";
 
-const EVENT_STUDY_CONFIG = {
-  preWindow: 3, // monthly anchors -> "trading days" = months in this fixture
-  postWindow: 2,
+export const EVENT_STUDY_CONFIG: EventStudyConfig = {
+  preMonths: 3,
+  postMonths: 2,
   minObservations: 2,
-  clampAbsReturn: 0.6
-} as const;
+  maxAbsMove: 0.6,
+  alpha: 0.05,
+  multiplierRange: [0.5, 2]
+};
 
-function buildExpectedDirectionMap(): Record<string, "higher" | "lower" | "ambiguous"> {
-  const out: Record<string, "higher" | "lower" | "ambiguous"> = {};
-  for (const scenario of catalystScenarios) {
-    out[scenario.id] = scenario.expectedDirection;
-  }
-  return out;
-}
+const closesByMarket = getPriceAnchorsByMarket();
 
-/**
- * Run the event study against the bundled historical anchors and produce
- * a per-scenario calibration record. Pure, deterministic: same input
- * always produces the same multipliers, which is what the audit trail
- * requires.
- */
-export function buildCatalystCalibration(): CatalystCalibrationRecord[] {
-  const expectedDirection = buildExpectedDirectionMap();
-  const { stats } = runEventStudy(
-    catalystEventLog,
-    getPriceAnchorsByMarket(),
-    EVENT_STUDY_CONFIG,
-    expectedDirection
-  );
+/** One entry per logged event that has a complete price window, keyed by event id. */
+export const EVENT_RESULTS: ReadonlyMap<string, EventResult> = new Map(
+  catalystEventLog.flatMap((event) => {
+    const result = evaluateEvent(event, closesByMarket[event.marketId], EVENT_STUDY_CONFIG);
+    return result ? [[event.id, result] as const] : [];
+  })
+);
 
-  return stats.map((stat) => ({
-    scenarioId: stat.scenarioId,
-    multiplier: Number(stat.suggestedMultiplier.toFixed(2)),
-    status: stat.status,
-    observations: stat.observations,
-    meanAbsReturn: Number.isFinite(stat.meanAbsAbnormalReturn)
-      ? Number(stat.meanAbsAbnormalReturn.toFixed(4))
-      : null,
-    hitRate: stat.hitRate !== null ? Number(stat.hitRate.toFixed(2)) : null,
-    reviewedAt: REVIEWED_AT,
-    notes: `${stat.observations} events, expected sign ${
-      expectedDirection[stat.scenarioId] ?? "n/a"
-    }`
-  }));
-}
+/** Test result of every scenario with at least one scored event, keyed by scenario id. */
+export const SCENARIO_RESULTS: ReadonlyMap<string, ScenarioResult> = new Map(
+  evaluateScenarios([...EVENT_RESULTS.values()], EVENT_STUDY_CONFIG).map((result) => [
+    result.scenarioId,
+    result
+  ])
+);
 
-/**
- * Single source of truth for the calibration table. Re-computed at
- * module load. Cheap (handful of arithmetic operations).
- */
-export const CATALYST_CALIBRATION: CatalystCalibrationRecord[] = buildCatalystCalibration();
-
-export function getCalibrationForScenario(
-  scenario: CatalystScenario
-): CatalystCalibrationRecord | null {
-  return CATALYST_CALIBRATION.find((record) => record.scenarioId === scenario.id) ?? null;
-}
-
-/**
- * Layered resolver. Resolution order:
- *   1. Per-scenario `interactionMultiplier` if explicitly set in the data file.
- *   2. Backtest-derived multiplier from the calibration table (if observations >= min).
- *   3. Heuristic constant by `interactionEffect`.
- *
- * The status returned reflects which layer was used so the UI can show
- * provenance honestly.
- */
-export function getInteractionMultiplier(scenario: CatalystScenario): {
+export type InteractionMultiplier = {
   multiplier: number;
-  status: CatalystScenario["calibrationStatus"];
-  observations?: number;
-  hitRate?: number | null;
-} {
-  if (
-    typeof scenario.interactionMultiplier === "number" &&
-    Number.isFinite(scenario.interactionMultiplier)
-  ) {
-    return {
-      multiplier: scenario.interactionMultiplier,
-      status: scenario.calibrationStatus
-    };
-  }
+  status: CatalystCalibrationStatus;
+  /** Null when no event of the scenario could be scored. */
+  evidence: ScenarioResult | null;
+};
 
-  const calibration = getCalibrationForScenario(scenario);
-  if (calibration && calibration.status === "backtest") {
-    return {
-      multiplier: calibration.multiplier,
-      status: "backtest",
-      observations: calibration.observations,
-      hitRate: calibration.hitRate
-    };
+/**
+ * How large a two-month price move to expect, as a multiple of an ordinary one in the
+ * same market, with the provenance of that number:
+ *   1. a reviewed value written in the scenario itself (`calibrated`);
+ *   2. the size measured in the event study, if it passed every test (`backtest`);
+ *   3. otherwise the assumed constant for the interaction type (`heuristic`).
+ */
+export function getInteractionMultiplier(scenario: CatalystScenario): InteractionMultiplier {
+  const evidence = SCENARIO_RESULTS.get(scenario.id) ?? null;
+  if (scenario.reviewedMultiplier !== undefined) {
+    return { multiplier: scenario.reviewedMultiplier, status: "calibrated", evidence };
   }
-
-  const heuristic = getHeuristicInteractionMultiplier(scenario);
+  if (evidence?.passes) {
+    return { multiplier: evidence.multiplier, status: "backtest", evidence };
+  }
   return {
-    multiplier: heuristic.multiplier,
+    multiplier: HEURISTIC_INTERACTION_MULTIPLIERS[scenario.interactionEffect],
     status: "heuristic",
-    observations: calibration?.observations,
-    hitRate: calibration?.hitRate ?? null
+    evidence
   };
 }
