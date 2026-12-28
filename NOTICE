@@ -1,31 +1,27 @@
 C-Quant
 Copyright (c) 2026 hyunjin.kang and the C-Quant contributors
 
-Licensed under the MIT License (see LICENSE).
+The code and texts of this project are licensed under the MIT License (see LICENSE).
+
+Prices and other data belong to their publishers and are not covered by that licence.
+See docs/COMPLIANCE.md.
 
 ------------------------------------------------------------------------
-Third-party packages (under their own licenses)
+Third-party packages in the app (under their own licences)
 ------------------------------------------------------------------------
 
-C-Quant relies on third-party packages whose licenses appear in their own
-repositories. Notably:
-
-  - Electron                                 (MIT)
+  - Electron, with Chromium and Node.js      (MIT and others)
   - React, React DOM                         (MIT)
-  - lightweight-charts                       (Apache-2.0)
-  - exceljs                                  (MIT)
+  - Lightweight Charts by TradingView        (Apache-2.0)
+    TradingView Lightweight Charts(TM), Copyright (c) 2025 TradingView, Inc.
+    https://www.tradingview.com/
+  - ExcelJS                                  (MIT)
   - electron-updater                         (MIT)
-  - @sentry/electron                         (MIT)
-  - Inter Variable, Fraunces Variable        (SIL Open Font License 1.1)
   - Pretendard                               (SIL Open Font License 1.1)
 
-------------------------------------------------------------------------
-Product boundary disclaimer
-------------------------------------------------------------------------
+The packaged app contains the licence texts that come with these packages:
 
-C-Quant is provided as research and monitoring software. It does not
-route orders, custody assets, or intermediate trade settlement, and must
-not be represented as financial advice or as a calibrated trading
-signal. See docs/COMPLIANCE.md and the per-jurisdiction notes
-(docs/COMPLIANCE-EU.md, docs/COMPLIANCE-KR.md, docs/COMPLIANCE-CN.md)
-for the full operational boundary.
+  - resources/licenses                       C-Quant, the packages in the page, Pretendard
+  - LICENSE.electron.txt and
+    LICENSES.chromium.html                   Electron, Chromium, Node.js
+  - resources/app.asar, node_modules         ExcelJS, electron-updater and their packages

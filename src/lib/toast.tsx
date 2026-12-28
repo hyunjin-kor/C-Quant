@@ -3,154 +3,124 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode
 } from "react";
+import { Icon } from "../components/Icon";
+import { useLanguage } from "./language";
 
-type ToastTone = "info" | "success" | "warning" | "error";
+/** Short messages in the corner of the window. */
 
-type Toast = {
-  id: string;
-  tone: ToastTone;
+export type ToastMessage = {
+  tone: "info" | "success" | "warning" | "error";
   title: string;
   description?: string;
-  durationMs?: number;
+  action?: { label: string; run: () => void };
 };
 
-type ToastContextValue = {
-  toasts: ReadonlyArray<Toast>;
-  push: (toast: Omit<Toast, "id"> & { id?: string }) => string;
-  dismiss: (id: string) => void;
-  clear: () => void;
-};
+type Toast = ToastMessage & { id: string };
 
-const ToastContext = createContext<ToastContextValue | null>(null);
+/** Problems and messages with a button stay until they are closed. */
+const VISIBLE_MS = 6000;
 
-const DEFAULT_DURATION_MS = 4500;
-const MAX_TOASTS = 4;
-const TONE_GLYPHS: Record<ToastTone, string> = {
-  info: "✦",
-  success: "✓",
-  warning: "!",
-  error: "×"
-};
-const TONE_LABEL: Record<ToastTone, string> = {
-  info: "Notice",
-  success: "Success",
-  warning: "Warning",
-  error: "Error"
-};
-
-function makeId() {
-  return `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-}
+const ToastContext = createContext<{ push: (message: ToastMessage) => void } | null>(null);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toasts, setToasts] = useState<ReadonlyArray<Toast>>([]);
-  const timers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const dismiss = useCallback((id: string) => {
-    setToasts((current) => current.filter((t) => t.id !== id));
-    const timer = timers.current.get(id);
-    if (timer) {
-      clearTimeout(timer);
-      timers.current.delete(id);
-    }
-  }, []);
-
-  const push = useCallback(
-    (input: Omit<Toast, "id"> & { id?: string }) => {
-      const id = input.id ?? makeId();
-      const toast: Toast = {
-        id,
-        tone: input.tone,
-        title: input.title,
-        description: input.description,
-        durationMs: input.durationMs
-      };
-      setToasts((current) => {
-        const next = [...current.filter((t) => t.id !== id), toast];
-        return next.slice(-MAX_TOASTS);
-      });
-      const duration = toast.durationMs ?? DEFAULT_DURATION_MS;
-      if (duration > 0 && Number.isFinite(duration)) {
-        const timer = setTimeout(() => dismiss(id), duration);
-        timers.current.set(id, timer);
+  const value = useMemo(
+    () => ({
+      push: (message: ToastMessage) => {
+        const toast = { ...message, id: crypto.randomUUID() };
+        // A repeated message replaces the earlier one instead of filling the corner.
+        const isOther = ({ title, description }: Toast) =>
+          title !== message.title || description !== message.description;
+        setToasts((current) => [...current.filter(isOther), toast]);
       }
-      return id;
-    },
-    [dismiss]
+    }),
+    []
   );
-
-  const clear = useCallback(() => {
-    timers.current.forEach((t) => clearTimeout(t));
-    timers.current.clear();
-    setToasts([]);
-  }, []);
-
-  useEffect(() => {
-    const map = timers.current;
-    return () => {
-      map.forEach((t) => clearTimeout(t));
-      map.clear();
-    };
-  }, []);
-
-  const value = useMemo<ToastContextValue>(
-    () => ({ toasts, push, dismiss, clear }),
-    [toasts, push, dismiss, clear]
+  const dismiss = useCallback(
+    (id: string) => setToasts((current) => current.filter((toast) => toast.id !== id)),
+    []
   );
 
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <ToastViewport toasts={toasts} dismiss={dismiss} />
+      <ToastStack toasts={toasts} onDismiss={dismiss} />
     </ToastContext.Provider>
   );
 }
 
 export function useToast() {
-  const ctx = useContext(ToastContext);
-  if (!ctx) {
-    throw new Error("useToast must be used inside <ToastProvider>.");
-  }
-  return ctx;
+  const value = useContext(ToastContext);
+  if (!value) throw new Error("useToast needs a ToastProvider above it.");
+  return value;
 }
 
-function ToastViewport({
-  toasts,
-  dismiss
-}: {
-  toasts: ReadonlyArray<Toast>;
-  dismiss: (id: string) => void;
-}) {
-  if (toasts.length === 0) {
-    return null;
-  }
+function ToastStack({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // The popover shown last lies on top, also above a dialog that was opened since.
+    ref.current!.hidePopover();
+    ref.current!.showPopover();
+  }, [toasts]);
+  return (
+    <div ref={ref} className="toasts" popover="manual" aria-live="polite">
+      {toasts.map((toast) => (
+        <ToastItem key={toast.id} toast={toast} onDismiss={onDismiss} />
+      ))}
+    </div>
+  );
+}
+
+function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string) => void }) {
+  const { t } = useLanguage();
+  const [hovered, setHovered] = useState(false);
+  const { id, tone, title, description, action } = toast;
+  const stays = hovered || action !== undefined || tone === "warning" || tone === "error";
+
+  useEffect(() => {
+    if (stays) return;
+    const timer = setTimeout(() => onDismiss(id), VISIBLE_MS);
+    return () => clearTimeout(timer);
+  }, [stays, id, onDismiss]);
 
   return (
-    <div className="toast-stack" role="region" aria-live="polite" aria-label="Notifications">
-      {toasts.map((toast) => (
-        <div key={toast.id} className={`toast ${toast.tone}`} role="status">
-          <span aria-hidden="true" className="toast-glyph">
-            {TONE_GLYPHS[toast.tone]}
-          </span>
-          <div>
-            <strong>{toast.title || TONE_LABEL[toast.tone]}</strong>
-            {toast.description ? <p>{toast.description}</p> : null}
-          </div>
+    <div
+      className="toast"
+      data-tone={tone}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+    >
+      <div>
+        <strong>{title}</strong>
+        {description ? <p>{description}</p> : null}
+        {action ? (
           <button
-            className="toast-close"
-            onClick={() => dismiss(toast.id)}
-            aria-label="Dismiss notification"
             type="button"
+            className="button small"
+            onClick={() => {
+              onDismiss(id);
+              action.run();
+            }}
           >
-            ×
+            {action.label}
           </button>
-        </div>
-      ))}
+        ) : null}
+      </div>
+      <button
+        type="button"
+        className="button quiet small"
+        aria-label={t("닫기", "Close")}
+        onClick={() => onDismiss(id)}
+      >
+        <Icon name="cross" />
+      </button>
     </div>
   );
 }
