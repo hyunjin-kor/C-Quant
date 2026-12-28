@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem / 보안 문제
+    url: https://github.com/hyunjin-kor/C-Quant/security/policy
+    about: Please do not report it in a public issue. / 공개 이슈로 올리지 마세요.

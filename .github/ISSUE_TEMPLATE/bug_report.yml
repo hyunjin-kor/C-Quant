@@ -1,0 +1,28 @@
+name: Bug report / 오류 신고
+description: Something does not work or shows a wrong value. / 동작하지 않거나 값이 틀립니다.
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect? / 어떤 문제가 있고, 원래 어떻게 되어야 하나요?
+      description: For a wrong value, please add a link to the source. / 값이 틀렸다면 출처 링크도 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it? / 어떻게 하면 재현되나요?
+  - type: input
+    id: version
+    attributes:
+      label: Version and system / 버전과 운영체제
+      placeholder: 2.0.0, Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log / 로그
+      description: "Optional. On Windows: %APPDATA%\\c-quant\\logs\\cquant.log / 선택 사항입니다."
+      render: text

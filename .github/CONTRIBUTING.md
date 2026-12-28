@@ -1,217 +1,89 @@
-# Contributing to C-Quant
+# Contributing
 
-Welcome. C-Quant is a desktop research workstation for EU, Korea, and China
-carbon markets. The product boundary is **research, monitoring, and briefing**
-— not trade execution. Every change should respect that boundary.
+Bug reports, corrections of facts and small improvements are welcome. For anything larger, please open
+an issue first.
 
-## Quick start
+C-Quant shows and explains official prices. Changes that place orders, hold assets, forecast prices or
+give personal advice do not fit the project.
+
+## Set up
+
+You need Node.js 24 or later. With nvm on Windows, run `nvm install 24` and `nvm use 24`; on macOS and
+Linux, `nvm use` reads the version from `.nvmrc`.
 
 ```bash
-# Node 24+ required
-nvm use            # picks up .nvmrc
 npm install
-cp .env.example .env   # optional — only if you have your own keys
-npm run dev            # Vite + Electron, concurrent
+npm run dev
 ```
 
-To enable the K-ETS live card, register a KRX Open API key via the
-[KRX Open API portal](https://openapi.krx.co.kr/) and put it in `.env`:
+This starts Vite and Electron. No key is needed. If you have your own key for the KRX Open API, copy
+`.env.example` to `.env` and enter it there.
 
-```
-CQUANT_KRX_AUTH_KEY=your-key-here
-```
+## Checks
 
-Without it, the K-ETS adapter reports a configuration error; the EU and
-China surfaces still work.
-
-## Quality gates
-
-Run locally before opening a PR:
+CI runs these on every pull request:
 
 ```bash
-npm run type-check     # tsc --noEmit
-npm run lint           # eslint flat config
-npm run format         # prettier --write
-npm run test:all       # vitest + node:test localization suite
-npm run build          # type-check + vite build
-npm run bundle:check   # enforce bundle budgets
+npm run type-check
+npm run lint
+npm run format:check
+npm run encoding:check   # Korean text damaged by a wrong encoding
+npm run ci:verify        # syntax of the main process and the scripts
+npm test
+npm run build
+npm run bundle:check
+npm run e2e              # needs the build; opens real windows for about a minute
 ```
 
-CI runs the same gates on every push and PR across `windows-latest` (primary), `macos-latest`, and `ubuntu-latest` (advisory until cross-platform packaging stabilises). See [.github/workflows/ci.yml](.github/workflows/ci.yml).
+`npm run package:dir` followed by `npm run smoke:dir` checks the packaged app on Windows.
 
-## Truth rules
+## Data and sources
 
-1. **Prefer official exchange, ministry, and statistics sources.** Vendor
-   feeds are reference proxies, never primary anchors.
-2. **Show source freshness and access method** alongside every datum.
-3. **Bound model and scenario claims.** Scenario output is not a calibrated
-   live price target.
-4. **Never invent links.** Add a URL only after it's provided or verified.
-5. **No order routing or execution.** The product boundary is research.
+- Use the exchange, the regulator or the law first, then the original paper. Use press reports only when
+  there is nothing better.
+- Every fact needs a link that you have opened yourself, with the date in `accessed`.
+- Do not present a page that has no documented API as an API.
+- Never fill a gap with an estimate. No price is better than a wrong one.
+- Say how sure a statement is. The sizes of the scenarios are assumptions as long as the event study
+  does not confirm them; [MODEL_CARD.md](../docs/MODEL_CARD.md) explains the rules.
 
-## Code style
+Every quarter, the events, scenarios and market rules need a review. The steps are in
+[Keeping it current](../docs/MODEL_CARD.md#6-keeping-it-current). `npm run calibration:check` fails when
+the last review is more than 90 days old.
 
-- TypeScript strict mode is enabled. Add types instead of `any` where
-  reasonable.
-- Run Prettier before committing — `npm run format`.
-- Keep components small and surfaces focused. `App.tsx` is large historically;
-  new code should land in `src/components/surfaces/*` or a dedicated module
-  under `src/lib/`.
-- Korean source strings live in `src/lib/localization.ts`. Renderer code calls
-  `localizeText`/`localizeTextWithFallback` rather than hardcoding strings.
+## Texts
 
-## Tests
-
-Two runners coexist:
-
-- **Vitest** for new modules. Lives in `tests/*.test.{js,ts}`. Run with
-  `npm test`.
-- **`node:test`** for the legacy localization suite. Lives in
-  `tests/localization*.test.mjs`. Run with `npm run test:node`.
-
-When adding a security helper or any logic in `electron/*.js`, add a Vitest
-spec — the IPC perimeter is sensitive.
-
-## Commit messages
-
-Short imperative title (under 70 chars), then a body that explains _why_:
-
-```
-Harden CSP and persist window state
-
-Move CSP from <meta> into the Electron session so production no longer
-ships with 'unsafe-inline'. Persist window bounds across launches via
-electron/windowState.js so users with multi-monitor setups don't lose
-position.
-```
+Every text in the app exists in Korean and English, side by side in the code: `t("새로고침", "Refresh")`
+in components, `{ ko, en }` in the data files. Add both in the same change. If you do not speak one of
+the languages, say so in the pull request.
 
 ## Pull requests
 
-- Reference any related issue.
-- Include a "Test plan" section with the commands you ran.
-- Don't include unrelated formatting churn.
-- For UX changes, attach before/after screenshots.
+- One subject per pull request, with a short title and the reason for the change.
+- Add a test for changed logic in `electron/`, `src/lib/` and `src/data/`.
+- Attach a picture for changes of the interface, in both themes.
+- After a visible change, run `npm run build` and `npm run capture` to renew the pictures in
+  `docs/images`. They show made-up prices, because the exchanges do not let others publish theirs.
 
-## Release
+[ARCHITECTURE.md](../docs/ARCHITECTURE.md) shows where things are.
 
-`npm run package:portable` produces a Windows portable `.exe` in `release/`.
-The build workflow expects `package:portable` to pass cleanly; if you
-introduce a regression in packaging, mention it in the PR description.
+## Releases
 
-### End-to-end release flow
+For maintainers:
 
-The recommended path is the GitHub Actions release workflow at
-[.github/workflows/release.yml](.github/workflows/release.yml). It
-builds Windows / macOS / Linux in parallel, signs (when secrets are
-configured), and uploads to a draft GitHub Release on the same tag.
+1. Update the version with `npm version <x.y.z> --no-git-tag-version`, and add the section for it to
+   `CHANGELOG.md`. The release notes are taken from there.
+2. Run the checks above, then `npm run package:portable` and `npm run smoke:release`. Merge.
+3. Create and push the tag `v<x.y.z>`. The [release workflow](workflows/release.yml) builds the files
+   for Windows, macOS and Linux and attaches them to a draft release.
+4. Try the files of the draft, the macOS ones on a Mac if possible, then publish it. Installed copies
+   on Windows and Linux find the update by themselves.
 
-1. **Bump version** in `package.json` and add a CHANGELOG entry under
-   the new version heading.
+The files are not code-signed. To sign them, a certificate and changes to the `build` section of
+`package.json` and to the workflow are needed.
 
-2. **Configure code signing secrets** (one-time setup) in repository
-   Settings → Secrets and variables → Actions. Step-by-step in
-   [SECURITY.md](SECURITY.md#setting-up-code-signing-step-by-step).
-   Without these, the workflow still produces unsigned artefacts —
-   useful for pre-release validation.
+## Reporting a bug
 
-3. **Tag and push**:
-
-   ```bash
-   git tag v$(node -p "require('./package.json').version")
-   git push --tags
-   ```
-
-4. **Watch the workflow** at the repo's Actions tab. It produces a
-   draft release with all platform artefacts attached.
-
-5. **Review the draft**, polish the release notes, then publish.
-
-6. End users on the NSIS installer see the in-app update banner on
-   next launch (driven by `electron-updater` reading `latest.yml`).
-   They click **Download → Restart & install**; the update is verified
-   against the publisher's signature before replacing the running
-   binary (assuming the build was signed).
-
-#### Local manual release (fallback)
-
-When you need to produce signed binaries from a local Mac/Windows
-machine without GitHub Actions, set the same env vars locally:
-
-```bash
-# Windows code signing
-CSC_LINK=/path/to/cert.pfx
-CSC_KEY_PASSWORD=...
-
-# macOS code signing + notarization
-CSC_NAME="Developer ID Application: Your Name (TEAMID)"
-APPLE_ID=...
-APPLE_APP_SPECIFIC_PASSWORD=...
-APPLE_TEAM_ID=...
-
-# GitHub publish
-GH_TOKEN=...
-```
-
-Then build the relevant target:
-
-```bash
-npm run package:nsis        # Windows installer
-npm run package:portable    # Windows portable
-npm run package:mac         # macOS dmg + zip (x64 + arm64)
-npm run package:linux       # Linux AppImage + deb
-```
-
-With `GH_TOKEN` set, electron-builder uploads the artefacts (and the
-`latest.yml` update manifest) directly to the matching GitHub release.
-
-### Smoke-test a release locally
-
-```bash
-# Portable build (no install, just run)
-CQUANT_DISABLE_UPDATER=1 ./release/C-Quant-X.Y.Z-portable.exe
-
-# NSIS installer (registers the app, wires the auto-updater)
-./release/C-Quant-Setup-X.Y.Z.exe
-```
-
-The `CQUANT_DISABLE_UPDATER=1` env var prevents the freshly-built
-binary from contacting GitHub during local QA.
-
-## Regenerate screenshots
-
-The README and `docs/USAGE.md` embed real screenshots taken from a
-running build. To refresh them after a UI change:
-
-```bash
-npm run build       # produce dist/
-npm run capture     # walks the renderer + saves PNGs to docs/images/
-```
-
-`tools/capture-screenshots.mjs` uses Playwright's `_electron.launch()`
-to drive Electron headfully on Windows. It pre-seeds `localStorage`
-so each shot mounts in a deterministic state (locale, theme, surface,
-market). The script reads `dist/index.html` directly via
-`CQUANT_LOAD_DIST=1` instead of spinning up the Vite dev server.
-
-If you add a new surface or a major chrome change, also:
-
-1. Add a corresponding `seedAndReload({...})` + `snap()` call to the
-   capture script.
-2. Reference the new PNG from `README.md` and / or `docs/USAGE.md`.
-3. Commit the regenerated PNGs alongside the code change so the
-   docs and the UI stay in sync.
-
-The hero, decision-flow, and architecture diagrams remain hand-coded
-SVG (they are illustrations, not screenshots) and live in
-`docs/images/` next to the captures.
-
-## Reporting issues
-
-Please include:
-
-- Build version (`Help → About C-Quant` or the file name in `release/`)
-- Windows version
-- A short reproduction
-- The contents of `<userData>/logs/cquant.log` for the relevant time window
-
-`<userData>` resolves to `%APPDATA%/C-Quant` on Windows.
+Open an [issue](https://github.com/hyunjin-kor/C-Quant/issues) with the version, your system, and what
+you did, expected and saw. For problems with loading or starting, attach `cquant.log` (**Settings > Log
+folder**). Please report security problems as described in [SECURITY.md](SECURITY.md).
