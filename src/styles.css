@@ -1,24 +1,9 @@
 /* C-Quant styles: fonts, tokens, shared parts, shell, screens, print.
    Drawers, palette, toasts and other overlays are in styles.overlays.css. */
 
-@font-face {
-  font-family: "Pretendard";
-  font-weight: 400;
-  font-display: swap;
-  src: url("@fontsource/pretendard/files/pretendard-latin-400-normal.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Pretendard";
-  font-weight: 600;
-  font-display: swap;
-  src: url("@fontsource/pretendard/files/pretendard-latin-600-normal.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Pretendard";
-  font-weight: 700;
-  font-display: swap;
-  src: url("@fontsource/pretendard/files/pretendard-latin-700-normal.woff2") format("woff2");
-}
+@import "@fontsource/pretendard/400.css";
+@import "@fontsource/pretendard/600.css";
+@import "@fontsource/pretendard/700.css";
 
 /* ------------------------------------------------------------------ tokens
    Text colors reach a contrast of 4.5:1 on --bg, --panel and --muted. Chart and
