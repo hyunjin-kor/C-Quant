@@ -59,7 +59,11 @@
     "unzipper": "^0.12.5",
     "electron-updater": {
       "semver": "^7.8.6"
-    }
+    },
+    "minimatch@^9": "^11.0.31",
+    "minimatch@^10": "^11.0.31",
+    "semver@~7.7.3": "^7.8.6",
+    "tar": "^8.2.3"
   },
   "devDependencies": {
     "@fontsource/pretendard": "^6.0.0",
