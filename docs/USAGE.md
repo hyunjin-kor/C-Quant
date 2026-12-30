@@ -53,7 +53,7 @@ the last run.
 
 ### Drivers
 
-![Drivers screen with the price drivers by group](images/drivers-light-en.png)
+![One price driver, the Korean market stability reserve, opened to show its explanation and sources](images/drivers-light-en.png)
 
 - **Price drivers** are grouped into policy, power and industry, fuels, economy, weather and trading.
   Open an entry for the evidence and its sources.
