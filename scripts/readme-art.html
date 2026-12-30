@@ -15,7 +15,7 @@
         --panel: #ffffff;
         --ink: #17251f;
         --soft: #465a50;
-        --rule: #86b9a0;
+        --line: #2c7a59;
         --edge: rgb(30 50 40 / 14%);
         --shade: rgb(30 50 40 / 14%);
       }
@@ -25,7 +25,7 @@
         --panel: #10141c;
         --ink: #f1f5f2;
         --soft: #b9c8c0;
-        --rule: #5f8c78;
+        --line: #78c3a0;
         --edge: rgb(255 255 255 / 10%);
         --shade: rgb(0 0 0 / 34%);
       }
@@ -119,38 +119,66 @@
       }
 
       .flow {
-        display: grid;
-        grid-template: auto 64px auto / repeat(3, 1fr);
-        grid-auto-flow: column;
-        column-gap: 28px;
         height: auto;
-        padding: 48px 72px 56px;
+        padding: 56px 72px 64px;
+      }
+      .flow .row {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 28px;
+      }
+      .flow .source {
+        display: flex;
+        gap: 18px;
+        align-items: center;
+        min-height: 128px;
+        padding: 18px 20px;
+        border: 2px solid var(--line);
+        border-radius: 16px;
+      }
+      .flow .source svg {
+        flex: none;
+        width: 52px;
+        height: 52px;
+        padding: 11px;
+        border-radius: 14px;
+        background: var(--line);
+        color: var(--back);
       }
       .flow h2 {
-        font-size: 27px;
-        line-height: 1.25;
+        font-size: 23px;
+        line-height: 1.22;
         letter-spacing: -0.01em;
       }
       .flow p {
-        margin-top: 6px;
-        font-size: 21px;
+        margin-top: 5px;
+        font-size: 19px;
+        line-height: 1.3;
       }
-      .flow i {
+      .flow .lines {
         position: relative;
-        width: 2px;
-        margin: 14px 0 12px 20px;
-        background: var(--rule);
+        height: 252px;
       }
-      .flow i::after {
-        content: "";
+      .flow .lines svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        fill: none;
+        stroke: var(--line);
+        stroke-width: 5;
+      }
+      .flow .lines .head {
+        fill: var(--line);
+        stroke-linejoin: round;
+      }
+      .flow .lines img {
         position: absolute;
-        bottom: 1px;
-        left: -4px;
-        width: 10px;
-        height: 10px;
-        border: solid var(--rule);
-        border-width: 0 2px 2px 0;
-        transform: rotate(45deg);
+        top: 50px;
+        left: 50%;
+        width: 120px;
+        margin-left: -60px;
+        border-radius: 27px;
+        box-shadow: 0 0 0 10px var(--back);
       }
     </style>
   </head>
