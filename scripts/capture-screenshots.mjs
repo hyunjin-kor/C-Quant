@@ -1,5 +1,5 @@
 /**
- * Takes the pictures for the README and frames them with readme-art.html.
+ * Takes the pictures for the README and the user guide, and frames them with readme-art.html.
  * Run "npm run build" first.
  *
  * They show the made-up prices of the tests, because the exchanges do not let others
@@ -37,6 +37,7 @@ const TEXTS = {
     dates: ["Deadlines", "When allowances have to be surrendered"],
     alerts: ["Alerts", "When a price moves, or stops coming"],
     conditions: ["Conditions to watch", "Checked against the latest data. Not a forecast."],
+    sources: ["Sources", "Who publishes the data, how the app gets it, and its date"],
     routes: [
       ["European Energy Exchange", "Auction price, official file"],
       ["Korea Exchange", "Closing price, web page"],
@@ -50,6 +51,7 @@ const TEXTS = {
     dates: ["제출 기한", "시장별로 배출권을 내야 하는 날"],
     alerts: ["알림", "가격이 움직이거나 새 가격이 끊겼을 때"],
     conditions: ["함께 볼 조건", "지금 자료로 확인한 결과이며 전망이 아닙니다"],
+    sources: ["데이터 출처", "누가 발표하고 어떻게 가져오는지, 언제 자료인지"],
     routes: [
       ["유럽에너지거래소(EEX)", "공식 파일의 경매 낙찰가"],
       ["한국거래소(KRX)", "공식 웹페이지의 종가"],
@@ -241,6 +243,12 @@ try {
 
     await show("prices", 1100);
     await tile("prices", "", await shot(page.locator(".panel").nth(1)));
+
+    // Only the user guide has this one, and it has no dark pictures.
+    if (look.theme === "light") {
+      await show("sources", 1100);
+      await tile("sources", "", await shot(page.locator(".panel").first()));
+    }
 
     await show("drivers", 540);
     const reserve = page.locator(".driver-family .entry").nth(1);
