@@ -39,8 +39,8 @@ const TEXTS = {
     conditions: ["Conditions to watch", "Checked against the latest data. Not a forecast."],
     routes: [
       ["European Energy Exchange", "Auction price, official file"],
-      ["Korea Exchange", "Closing price, public web page"],
-      ["Shanghai Environment and Energy Exchange", "Closing price, public web page"]
+      ["Korea Exchange", "Closing price, web page"],
+      ["Shanghai Environment and Energy Exchange", "Closing price, web page"]
     ]
   },
   ko: {
@@ -57,6 +57,20 @@ const TEXTS = {
     ]
   }
 };
+
+const icon = (shapes) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${shapes}</svg>`;
+const FILE = icon('<path d="M14 2H5v20h14V7zM14 2v5h5M9 13h6M9 17h6"/>');
+const WEB_PAGE = icon(
+  '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20M7 14h10"/>'
+);
+
+// From the three publishers through the app to the three prices
+const LINES = `<div class="lines"><svg viewBox="0 0 1136 252">
+  <path d="M180 0V16C180 70 320 94 568 94S956 70 956 16V0M568 0V226"/>
+  <path d="M180 226V204C180 150 320 126 568 126S956 150 956 204V226"/>
+  ${[180, 568, 956].map((x) => `<path class="head" d="M${x - 14} 220h28l-14 20z"/>`).join("")}
+</svg><img src="../assets/app-icon.png"></div>`;
 
 // A moment when all sources have a price of the same day, whenever the pictures are taken.
 // Around the turn of the year, for example, there are no EU auctions.
@@ -145,7 +159,7 @@ try {
   ]);
   await art.waitForLoadState();
   const canvas = await open(art);
-  await canvas.resize(960, 540);
+  await canvas.resize(960, 600);
   // Leaves the corners outside the rounded frame transparent
   await canvas.clear();
   const frame = async (name, kind, { theme, locale }, html) => {
@@ -205,13 +219,19 @@ try {
     const cards = await page.locator(".market-card").all();
     // Without the frame of the chosen market, the K-ETS
     await cards[1].evaluate((element) => delete element.dataset.selected);
-    const rows = [];
-    for (const [index, [publisher, access]] of texts.routes.entries()) {
-      const card = await shot(cards[index]);
-      rows.push(`<div><h2>${publisher}</h2><p>${access}</p></div><i></i>${card}`);
-    }
+    const sources = texts.routes.map(
+      ([publisher, access], index) =>
+        `<div class="source">${index === 0 ? FILE : WEB_PAGE}<div><h2>${publisher}</h2><p>${access}</p></div></div>`
+    );
+    const prices = [];
+    for (const card of cards) prices.push(await shot(card));
     await cards[1].evaluate((element) => (element.dataset.selected = ""));
-    await frame("flow", "flow", look, rows.join(""));
+    await frame(
+      "flow",
+      "flow",
+      look,
+      `<div class="row">${sources.join("")}</div>${LINES}<div class="row">${prices.join("")}</div>`
+    );
 
     await show("overview", 540);
     await tile("dates", "half", await shot(page.locator(".panel").nth(2)));
