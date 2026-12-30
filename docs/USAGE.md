@@ -39,7 +39,7 @@ the last run.
 
 ### Prices
 
-![Prices screen with the comparison table and the chart of the official price](images/prices-light-en.png)
+![Chart of the official K-ETS price with the daily volume](images/prices-light-en.png)
 
 - The table compares the three official prices in their own currency and in euro.
 - The chart of the official price shows a line or candles (K-ETS and China). Move the mouse over it,
